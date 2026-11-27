@@ -1304,3 +1304,11 @@ select.control,
   color: var(--amber-600);
   font-weight: 800;
 }
+
+.product-summary-side {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}

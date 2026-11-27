@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useState, type CSSProperties } from "react";
 import { areaLabel } from "@/lib/areas";
+import { drawSimpleList } from "@/lib/simpleList";
 
 export type SearchResultRow = {
   id: number;
@@ -90,6 +91,10 @@ export default function SearchResults({ rows }: SearchResultsProps) {
   const [mixModalRows, setMixModalRows] = useState<SearchResultRow[]>([]);
   const [mixModalLoading, setMixModalLoading] = useState(false);
   const [floorMapLocation, setFloorMapLocation] = useState<string | null>(null);
+  const [simpleList, setSimpleList] = useState<{ url: string; blob: Blob; name: string } | null>(
+    null
+  );
+  const [simpleListMessage, setSimpleListMessage] = useState("");
 
   const openMixModal = async (palletId: string) => {
     setMixModalPalletId(palletId);
@@ -106,6 +111,49 @@ export default function SearchResults({ rows }: SearchResultsProps) {
       setMixModalLoading(false);
     }
   };
+
+  const openSimpleList = () => {
+    const heading = `${filteredRows[0].item} ${filteredRows[0].size}`.trim();
+    drawSimpleList(heading, filteredRows).toBlob(blob => {
+      if (!blob) return;
+      setSimpleListMessage("");
+      setSimpleList({
+        url: URL.createObjectURL(blob),
+        blob,
+        name: `${heading.replace(/[^A-Za-z0-9]+/g, "_")}.png`
+      });
+    }, "image/png");
+  };
+
+  const closeSimpleList = () => {
+    if (simpleList) URL.revokeObjectURL(simpleList.url);
+    setSimpleList(null);
+  };
+
+  const copySimpleList = async () => {
+    if (!simpleList) return;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": simpleList.blob })]);
+      setSimpleListMessage("Copied - paste it into a message.");
+    } catch {
+      setSimpleListMessage("Copy not supported here - use Download or Share.");
+    }
+  };
+
+  const shareSimpleList = async () => {
+    if (!simpleList) return;
+    const file = new File([simpleList.blob], simpleList.name, { type: "image/png" });
+    try {
+      await navigator.share({ files: [file] });
+    } catch {
+      // cancelled or unsupported
+    }
+  };
+
+  const canShareFiles =
+    typeof navigator !== "undefined" &&
+    !!navigator.canShare &&
+    navigator.canShare({ files: [new File([], "x.png", { type: "image/png" })] });
 
   const closeMixModal = () => {
     setMixModalPalletId(null);
@@ -139,7 +187,14 @@ export default function SearchResults({ rows }: SearchResultsProps) {
             {filteredRows[0].item}
           </div>
         </div>
-        <span className="product-size">{filteredRows[0].size}</span>
+        <div className="product-summary-side">
+          <span className="product-size">{filteredRows[0].size}</span>
+          {filteredRows.some(r => r.area === "W3" || r.area === "W4") && (
+            <button type="button" className="button button-primary" onClick={openSimpleList}>
+              Simple list
+            </button>
+          )}
+        </div>
       </section>
 
       <div className="qty-unknown-note" role="note">
@@ -266,6 +321,59 @@ export default function SearchResults({ rows }: SearchResultsProps) {
               height={1024}
               style={{ width: "100%", height: "auto" }}
             />
+          </div>
+        </div>
+      )}
+
+      {simpleList && (
+        <div className="modal-overlay" onClick={closeSimpleList}>
+          <div
+            className="modal-panel"
+            style={{ width: "min(100%, 520px)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <div>
+                <p className="section-kicker">Simple list</p>
+                <h2>Warehouses only</h2>
+              </div>
+              <button type="button" className="modal-close" onClick={closeSimpleList}>
+                Close
+              </button>
+            </div>
+
+            {/* eslint-disable-next-line @next/next/no-img-element -- blob URL */}
+            <img
+              src={simpleList.url}
+              alt="Simple list"
+              style={{ width: "100%", height: "auto", border: "1px solid #ddd" }}
+            />
+
+            <div className="button-row" style={{ marginTop: 14 }}>
+              {canShareFiles && (
+                <button type="button" className="button button-primary" onClick={shareSimpleList}>
+                  Share
+                </button>
+              )}
+              <button type="button" className="button button-secondary" onClick={copySimpleList}>
+                Copy
+              </button>
+              <a
+                className="button button-secondary"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  textDecoration: "none",
+                  textTransform: "none",
+                  letterSpacing: "normal"
+                }}
+                href={simpleList.url}
+                download={simpleList.name}
+              >
+                Download
+              </a>
+            </div>
+            {simpleListMessage && <p style={{ marginTop: 10 }}>{simpleListMessage}</p>}
           </div>
         </div>
       )}
