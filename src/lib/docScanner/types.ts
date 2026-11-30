@@ -26,8 +26,8 @@ export type TemplateField = {
    */
   prefix?: string;
   required?: boolean;
-  /** Where the value sits on the sample. */
-  box: Box;
+  /** Where the value sits on the sample. AI templates can leave it out. */
+  box?: Box;
   /**
    * The printed label beside the value ("Your Ref."). Scans never land in
    * exactly the same place, so the label is found first and the value box is

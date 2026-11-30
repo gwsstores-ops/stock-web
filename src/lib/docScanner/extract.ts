@@ -294,7 +294,7 @@ export const extractFields = (
   const anchors = new Map<string, PhraseMatch>();
 
   for (const field of template.fields) {
-    if (!field.anchor?.box) continue;
+    if (!field.box || !field.anchor?.box) continue;
     const match = findPhrase(words, field.anchor.text, field.anchor.box);
     if (match) anchors.set(field.key, match);
   }
@@ -307,7 +307,15 @@ export const extractFields = (
   const results: Record<string, FieldResult> = {};
 
   for (const field of template.fields) {
-    const target = stopAtNextLabel(placeBox(field, anchors.get(field.key), fitX, fitY), anchors.get(field.key), anchors);
+    if (!field.box) {
+      results[field.key] = { value: "", box: null, ok: false, conf: 0 };
+      continue;
+    }
+    const target = stopAtNextLabel(
+      placeBox(field, field.box, anchors.get(field.key), fitX, fitY),
+      anchors.get(field.key),
+      anchors
+    );
 
     const inside = words.filter((w) => {
       if (anchorWords.has(w) || isJunk(w)) return false;
@@ -345,7 +353,9 @@ type Fit = { scale: number; shift: number };
  * the value begins stays put.
  */
 const labelEdge = (field: TemplateField, label: Box) =>
-  field.anchor?.box && field.box.x >= field.anchor.box.x + field.anchor.box.w - 0.01 ? label.x + label.w : label.x;
+  field.box && field.anchor?.box && field.box.x >= field.anchor.box.x + field.anchor.box.w - 0.01
+    ? label.x + label.w
+    : label.x;
 
 /**
  * Cuts a value box off where the next label down in the same column starts.
@@ -364,9 +374,7 @@ const stopAtNextLabel = (target: Box, own: PhraseMatch | undefined, anchors: Map
   return { ...target, h: Math.min(...below) - target.y };
 };
 
-const placeBox = (field: TemplateField, anchor: PhraseMatch | undefined, fitX: Fit, fitY: Fit): Box => {
-  const { box } = field;
-
+const placeBox = (field: TemplateField, box: Box, anchor: PhraseMatch | undefined, fitX: Fit, fitY: Fit): Box => {
   if (anchor && field.anchor?.box) {
     // Same position relative to its own label as on the sample - measured from
     // the label's middle, since a smudge can make OCR's box for it too tall.

@@ -127,6 +127,35 @@ const readFields = async (read: ReadResult, template: DocTemplate, fallBack: boo
   return { fields };
 };
 
+type Identity = { template: DocTemplate | null; by: "words" | "ai" | null; cost?: number };
+
+/**
+ * Which template a read page is: by its printed phrases, or failing that by
+ * asking the AI. An AI that can't be reached just leaves the page unrecognised.
+ */
+const identify = async (read: ReadResult, templates: DocTemplate[]): Promise<Identity> => {
+  const byWords = matchTemplate(read.words, templates);
+  if (byWords) return { template: byWords, by: "words" };
+  if (!templates.length) return { template: null, by: null };
+
+  try {
+    const { templateId, cost } = await json<{ templateId: number | null; cost: number }>(
+      await fetch("/api/doc-scanner/ai-identify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ templates, image: pageForAi(read.image) })
+      })
+    );
+    const template = templates.find((t) => t.id === templateId) ?? null;
+    return { template, by: template ? "ai" : null, cost };
+  } catch {
+    return { template: null, by: null };
+  }
+};
+
+const addCosts = (...costs: (number | undefined)[]) =>
+  costs.some((c) => c !== undefined) ? costs.reduce<number>((sum, c) => sum + (c ?? 0), 0) : undefined;
+
 /** Reads a document and, if it matches a template, its fields. */
 export const readAndExtract = async (
   file: File,
@@ -135,7 +164,7 @@ export const readAndExtract = async (
 ) => {
   const read = await readDocument(file, onProgress);
   try {
-    const template = matchTemplate(read.words, templates);
+    const { template } = await identify(read, templates);
     const { fields } = template ? await readFields(read, template, true) : { fields: {} };
     return { read, template, fields };
   } finally {
@@ -147,8 +176,9 @@ export const readAndExtract = async (
 export const extractWith = async (file: File, template: DocTemplate, onProgress?: (p: ReadProgress) => void) => {
   const read = await readDocument(file, onProgress);
   try {
+    const identity = await identify(read, [template]);
     const { fields, cost } = await readFields(read, template, false);
-    return { read, matched: matchTemplate(read.words, [template]) !== null, fields, cost };
+    return { read, matchedBy: identity.by, fields, cost: addCosts(identity.cost, cost) };
   } finally {
     await read.close();
   }

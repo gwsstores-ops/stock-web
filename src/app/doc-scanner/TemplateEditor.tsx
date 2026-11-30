@@ -24,7 +24,13 @@ type TemplateEditorProps = {
   onSaved: () => void;
 };
 
-type Test = { name: string; image: string; matched: boolean; fields: Record<string, FieldResult>; cost?: number };
+type Test = {
+  name: string;
+  image: string;
+  matchedBy: "words" | "ai" | null;
+  fields: Record<string, FieldResult>;
+  cost?: number;
+};
 
 const canvasToBlob = (canvas: HTMLCanvasElement) =>
   new Promise<Blob>((resolve, reject) =>
@@ -33,7 +39,8 @@ const canvasToBlob = (canvas: HTMLCanvasElement) =>
 
 /**
  * Set up a kind of document: upload a sample, drag a box around each value,
- * name it, then try the template on other documents of the same kind.
+ * name it, then try the template on other documents of the same kind. AI
+ * templates can skip the boxes and just list the fields by name.
  */
 export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorProps) {
   const [name, setName] = useState("");
@@ -115,10 +122,10 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
     return { ...field, anchor: { text, box: match?.box } };
   };
 
-  const addField = (box: Box) => {
+  const addField = (box?: Box) => {
     const used = new Set(fields.map((f) => f.label));
     const preset = FIELD_PRESETS.find((p) => !used.has(p.label)) ?? { label: `Field ${fields.length + 1}`, kind: "text" as FieldKind };
-    const anchor = suggestAnchor(words, box) ?? undefined;
+    const anchor = box ? (suggestAnchor(words, box) ?? undefined) : undefined;
     const field: TemplateField = {
       key: fieldKey(preset.label),
       label: preset.label,
@@ -154,8 +161,8 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
     setBusy("Opening…");
     setError("");
     try {
-      const { read, matched, fields: found, cost } = await extractWith(await toPdf(file), buildTemplate(), progress);
-      setTest({ name: file.name, image: read.image.toDataURL("image/jpeg", 0.8), matched, fields: found, cost });
+      const { read, matchedBy, fields: found, cost } = await extractWith(await toPdf(file), buildTemplate(), progress);
+      setTest({ name: file.name, image: read.image.toDataURL("image/jpeg", 0.8), matchedBy, fields: found, cost });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not read the document");
     } finally {
@@ -166,10 +173,10 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
   const save = async () => {
     const keys = fields.map((f) => f.key);
     if (!name.trim()) return setError("Give the template a name");
-    if (!image) return setError("Upload a sample first");
-    if (!fields.length) return setError("Draw at least one box");
-    if (keys.some((k) => !k)) return setError("Every box needs a name");
-    if (new Set(keys).size !== keys.length) return setError("Two boxes have the same name");
+    if (!image && reader !== "ai") return setError("Upload a sample first");
+    if (!fields.length) return setError(reader === "ai" ? "Add at least one field" : "Draw at least one box");
+    if (keys.some((k) => !k)) return setError("Every field needs a name");
+    if (new Set(keys).size !== keys.length) return setError("Two fields have the same name");
 
     setBusy("Saving…");
     setError("");
@@ -181,7 +188,7 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
         const blob = await canvasToBlob(newSample.current);
         body.sample_path = await uploadFile(blob, `${fieldKey(template.name) || "sample"}.jpg`, "samples");
         body.sample_words = words;
-      } else if (!samplePath) {
+      } else if (!samplePath && image) {
         body.sample_words = words;
       }
 
@@ -218,7 +225,7 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
     ...(showWords ? words.map((w) => ({ box: w.box, variant: "word" as const })) : []),
     ...fields.flatMap((f, i) => [
       ...(f.anchor?.box && i === selected ? [{ box: f.anchor.box, variant: "anchor" as const }] : []),
-      { box: f.box, label: f.label, variant: i === selected ? ("new" as const) : ("field" as const) }
+      ...(f.box ? [{ box: f.box, label: f.label, variant: i === selected ? ("new" as const) : ("field" as const) }] : [])
     ])
   ];
 
@@ -234,7 +241,11 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
         <div>
           <p className="section-kicker">{id === null ? "New template" : "Edit template"}</p>
           <h2>{name || "Untitled"}</h2>
-          <p>Drag a box around each value on the sample - just the value, not its printed label.</p>
+          <p>
+            {reader === "ai"
+              ? "List the values to read. Boxes on the sample are optional - they just hint where to look."
+              : "Drag a box around each value on the sample - just the value, not its printed label."}
+          </p>
         </div>
         <button type="button" className="button button-secondary" onClick={onClose}>
           Close
@@ -254,7 +265,9 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
             <PageView src={image} overlays={overlays} onDraw={busy ? undefined : addField} />
           ) : (
             <div className="ds-drop">
-              <span className="helper-text" style={{ margin: 0 }}>Start with a good, typical example</span>
+              <span className="helper-text" style={{ margin: 0 }}>
+                {reader === "ai" ? "A sample is optional when reading with AI" : "Start with a good, typical example"}
+              </span>
               <button type="button" className="button button-primary" onClick={() => sampleInput.current?.click()} disabled={Boolean(busy)}>
                 Upload sample
               </button>
@@ -291,7 +304,24 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
             <input className="control" value={name} onChange={(e) => setName(e.target.value)} placeholder="Delivery Note" />
           </label>
 
-          {fields.length === 0 && image && <p className="helper-text">No boxes yet - drag on the page to draw one.</p>}
+          <label className="ds-inline helper-text" style={{ margin: 0, alignItems: "flex-start" }}>
+            <input
+              type="checkbox"
+              checked={reader === "ai"}
+              onChange={(e) => {
+                setReader(e.target.checked ? "ai" : "boxes");
+                setTest(null);
+              }}
+            />
+            <span>
+              <strong>Read with AI (Claude Haiku)</strong> - for documents whose layout shifts. You just name the
+              values; boxes and labels are optional hints. Costs about $0.0005 a page.
+            </span>
+          </label>
+
+          {fields.length === 0 && image && reader !== "ai" && (
+            <p className="helper-text">No boxes yet - drag on the page to draw one.</p>
+          )}
 
           {fields.map((field, i) => (
             <div key={i} className="ds-field-row" onFocus={() => setSelected(i)} style={i === selected ? { borderColor: "var(--blue-700)" } : undefined}>
@@ -330,7 +360,7 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
                   placeholder="e.g. Your Ref."
                 />
               </label>
-              {field.anchor?.text.trim() && !field.anchor.box && words.length > 0 && (
+              {reader !== "ai" && field.anchor?.text.trim() && !field.anchor.box && words.length > 0 && (
                 <p className="helper-text" style={{ margin: 0, color: "#a51620" }}>
                   Not found on the sample. Type it exactly as printed, or leave it blank.
                 </p>
@@ -349,31 +379,22 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
                     setSelected(null);
                   }}
                 >
-                  Remove box
+                  Remove
                 </button>
               </div>
             </div>
           ))}
+          {reader === "ai" && (
+            <button type="button" className="button button-secondary" onClick={() => addField()} disabled={Boolean(busy)}>
+              + Add field
+            </button>
+          )}
           <datalist id="ds-field-presets">
             {FIELD_PRESETS.map((p) => (
               <option key={p.label} value={p.label} />
             ))}
           </datalist>
 
-          <label className="ds-inline helper-text" style={{ margin: 0, alignItems: "flex-start" }}>
-            <input
-              type="checkbox"
-              checked={reader === "ai"}
-              onChange={(e) => {
-                setReader(e.target.checked ? "ai" : "boxes");
-                setTest(null);
-              }}
-            />
-            <span>
-              <strong>Read with AI (Claude Haiku)</strong> - for documents whose layout shifts. The boxes and labels
-              tell it what to look for and roughly where. Costs about $0.0005 a page.
-            </span>
-          </label>
 
           <label className="field">
             <span className="field-label">Recognised by (one phrase per line)</span>
@@ -385,6 +406,9 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
               placeholder={"Printed words only this kind of document has, e.g.\nSales Delivery Note\nLeave empty to use the labels above"}
             />
           </label>
+          <p className="helper-text" style={{ margin: 0 }}>
+            When no template&apos;s phrases are found on a page, the AI looks at it and picks the template.
+          </p>
 
           <button type="button" className="button button-secondary" onClick={() => testInput.current?.click()} disabled={Boolean(busy) || !fields.length}>
             Try it on another document
@@ -429,9 +453,11 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
               <p className="section-kicker">Test</p>
               <h3>{test.name}</h3>
               <p>
-                {test.matched
+                {test.matchedBy === "words"
                   ? "Recognised as this template."
-                  : "Not recognised as this template - check the 'Recognised by' phrases."}
+                  : test.matchedBy === "ai"
+                    ? "Recognised as this template by AI - its 'Recognised by' phrases weren't found."
+                    : "Not recognised as this template - check the 'Recognised by' phrases."}
                 {test.cost !== undefined && ` Read by AI for $${test.cost.toFixed(4)}.`}
               </p>
             </div>

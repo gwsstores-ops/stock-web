@@ -164,7 +164,7 @@ export default function DocScannerPage() {
                 <div>
                   <p className="section-kicker">Templates</p>
                   <h2>Document types</h2>
-                  <p>Each type has boxes drawn on a sample showing where its values are printed.</p>
+                  <p>Each type lists the values to read - from boxes drawn on a sample, or by AI.</p>
                 </div>
               </div>
               <div className="ds-list">
