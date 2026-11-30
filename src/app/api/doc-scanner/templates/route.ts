@@ -5,14 +5,14 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 export async function GET() {
   const { data, error } = await supabaseAdmin()
     .from("doc_template")
-    .select("id, name, keywords, fields, sample_path")
+    .select("id, name, keywords, fields, sample_path, reader")
     .order("name");
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ templates: data });
 }
 
-// POST { name, keywords, fields, sample_path, sample_words } -> { id }
+// POST { name, keywords, fields, reader, sample_path, sample_words } -> { id }
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
   const name = String(body?.name ?? "").trim();
@@ -25,6 +25,7 @@ export async function POST(req: Request) {
       name,
       keywords: body.keywords ?? [],
       fields: body.fields ?? [],
+      reader: body.reader === "ai" ? "ai" : "boxes",
       sample_path: body.sample_path ?? null,
       sample_words: body.sample_words ?? null
     })

@@ -13,7 +13,8 @@ import {
   type FieldKind,
   type FieldResult,
   type OcrWord,
-  type TemplateField
+  type TemplateField,
+  type TemplateReader
 } from "@/lib/docScanner/types";
 
 type TemplateEditorProps = {
@@ -23,7 +24,7 @@ type TemplateEditorProps = {
   onSaved: () => void;
 };
 
-type Test = { name: string; image: string; matched: boolean; fields: Record<string, FieldResult> };
+type Test = { name: string; image: string; matched: boolean; fields: Record<string, FieldResult>; cost?: number };
 
 const canvasToBlob = (canvas: HTMLCanvasElement) =>
   new Promise<Blob>((resolve, reject) =>
@@ -37,6 +38,7 @@ const canvasToBlob = (canvas: HTMLCanvasElement) =>
 export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorProps) {
   const [name, setName] = useState("");
   const [keywords, setKeywords] = useState("");
+  const [reader, setReader] = useState<TemplateReader>("boxes");
   const [fields, setFields] = useState<TemplateField[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [image, setImage] = useState<string | null>(null);
@@ -64,6 +66,7 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
         if (!active) return;
         setName(template.name);
         setKeywords(template.keywords.join("\n"));
+        setReader(template.reader ?? "boxes");
         setFields(template.fields);
         setWords(template.sample_words ?? []);
         setImage(template.sample_url);
@@ -144,15 +147,15 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
     const typed = keywords.split("\n").map((k) => k.trim()).filter(Boolean);
     // Without keywords of its own, a template is recognised by its field labels.
     const fallback = [...new Set(fields.map((f) => f.anchor?.text.trim()).filter((t): t is string => Boolean(t)))];
-    return { id: id ?? 0, name: name.trim(), keywords: typed.length ? typed : fallback, fields };
+    return { id: id ?? 0, name: name.trim(), keywords: typed.length ? typed : fallback, fields, reader };
   };
 
   const runTest = async (file: File) => {
     setBusy("Opening…");
     setError("");
     try {
-      const { read, matched, fields: found } = await extractWith(await toPdf(file), buildTemplate(), progress);
-      setTest({ name: file.name, image: read.image.toDataURL("image/jpeg", 0.8), matched, fields: found });
+      const { read, matched, fields: found, cost } = await extractWith(await toPdf(file), buildTemplate(), progress);
+      setTest({ name: file.name, image: read.image.toDataURL("image/jpeg", 0.8), matched, fields: found, cost });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not read the document");
     } finally {
@@ -172,7 +175,7 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
     setError("");
     try {
       const template = buildTemplate();
-      const body: Record<string, unknown> = { name: template.name, keywords: template.keywords, fields };
+      const body: Record<string, unknown> = { name: template.name, keywords: template.keywords, fields, reader };
 
       if (newSample.current) {
         const blob = await canvasToBlob(newSample.current);
@@ -357,6 +360,21 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
             ))}
           </datalist>
 
+          <label className="ds-inline helper-text" style={{ margin: 0, alignItems: "flex-start" }}>
+            <input
+              type="checkbox"
+              checked={reader === "ai"}
+              onChange={(e) => {
+                setReader(e.target.checked ? "ai" : "boxes");
+                setTest(null);
+              }}
+            />
+            <span>
+              <strong>Read with AI (Claude Haiku)</strong> - for documents whose layout shifts. The boxes and labels
+              tell it what to look for and roughly where. Costs about $0.0005 a page.
+            </span>
+          </label>
+
           <label className="field">
             <span className="field-label">Recognised by (one phrase per line)</span>
             <textarea
@@ -414,6 +432,7 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
                 {test.matched
                   ? "Recognised as this template."
                   : "Not recognised as this template - check the 'Recognised by' phrases."}
+                {test.cost !== undefined && ` Read by AI for $${test.cost.toFixed(4)}.`}
               </p>
             </div>
           </div>

@@ -22,7 +22,7 @@ export async function GET(_req: Request, { params }: Params) {
   return NextResponse.json({ template: { ...data, sample_url } });
 }
 
-// PUT { name, keywords, fields, sample_path?, sample_words? }
+// PUT { name, keywords, fields, reader, sample_path?, sample_words? }
 export async function PUT(req: Request, { params }: Params) {
   const { id } = await params;
   const body = await req.json().catch(() => null);
@@ -34,6 +34,7 @@ export async function PUT(req: Request, { params }: Params) {
     name,
     keywords: body.keywords ?? [],
     fields: body.fields ?? [],
+    reader: body.reader === "ai" ? "ai" : "boxes",
     updated_at: new Date().toISOString()
   };
   if (body.sample_path !== undefined) update.sample_path = body.sample_path;

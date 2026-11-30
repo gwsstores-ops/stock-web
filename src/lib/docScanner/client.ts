@@ -83,6 +83,50 @@ const refineFields = async (
   return refined;
 };
 
+/** Page 1 is sent to the AI no bigger than this on its long side - the most it looks at. */
+const AI_IMAGE_LONG_SIDE = 1568;
+
+const pageForAi = (page: HTMLCanvasElement) => {
+  const ratio = Math.min(1, AI_IMAGE_LONG_SIDE / Math.max(page.width, page.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(page.width * ratio);
+  canvas.height = Math.round(page.height * ratio);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("This browser can't draw the page");
+  context.drawImage(page, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+};
+
+type FieldReading = { fields: Record<string, FieldResult>; cost?: number };
+
+/**
+ * A template's fields from a read page: by AI for AI templates, otherwise from
+ * the boxes. With fallBack, a failed AI reading falls back to the boxes with
+ * every field marked for checking, so a batch of uploads carries on.
+ */
+const readFields = async (read: ReadResult, template: DocTemplate, fallBack: boolean): Promise<FieldReading> => {
+  if (template.reader === "ai") {
+    try {
+      return await json<FieldReading>(
+        await fetch("/api/doc-scanner/ai-read", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ template, image: pageForAi(read.image) })
+        })
+      );
+    } catch (err) {
+      if (!fallBack) throw err;
+      const fields = extractFields(read.words, template);
+      for (const key of Object.keys(fields)) fields[key] = { ...fields[key], ok: false };
+      return { fields };
+    }
+  }
+
+  let fields = extractFields(read.words, template);
+  if (read.readZone) fields = await refineFields(fields, template, read.readZone);
+  return { fields };
+};
+
 /** Reads a document and, if it matches a template, its fields. */
 export const readAndExtract = async (
   file: File,
@@ -92,8 +136,7 @@ export const readAndExtract = async (
   const read = await readDocument(file, onProgress);
   try {
     const template = matchTemplate(read.words, templates);
-    let fields = template ? extractFields(read.words, template) : {};
-    if (template && read.readZone) fields = await refineFields(fields, template, read.readZone);
+    const { fields } = template ? await readFields(read, template, true) : { fields: {} };
     return { read, template, fields };
   } finally {
     await read.close();
@@ -104,9 +147,8 @@ export const readAndExtract = async (
 export const extractWith = async (file: File, template: DocTemplate, onProgress?: (p: ReadProgress) => void) => {
   const read = await readDocument(file, onProgress);
   try {
-    let fields = extractFields(read.words, template);
-    if (read.readZone) fields = await refineFields(fields, template, read.readZone);
-    return { read, matched: matchTemplate(read.words, [template]) !== null, fields };
+    const { fields, cost } = await readFields(read, template, false);
+    return { read, matched: matchTemplate(read.words, [template]) !== null, fields, cost };
   } finally {
     await read.close();
   }

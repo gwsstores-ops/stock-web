@@ -43,7 +43,14 @@ export type DocTemplate = {
   keywords: string[];
   fields: TemplateField[];
   sample_path?: string | null;
+  /**
+   * How the fields are read: from the boxes on the sample, or by AI (Claude
+   * Haiku) looking at the page, which copes with layouts that shift.
+   */
+  reader?: TemplateReader;
 };
+
+export type TemplateReader = "boxes" | "ai";
 
 export type FieldResult = {
   value: string;
