@@ -24,6 +24,26 @@ const ZONE_ZOOM = 2;
 /** A little room around a field's box, as a fraction of the page. */
 const ZONE_MARGIN = 0.003;
 
+/**
+ * Grey print (e.g. the picking list header) is scanned as a pattern of dots,
+ * which OCR can't read, along with specks of dirt. Blurring a close-up by this
+ * many pixels and making it black and white again joins the dots into solid
+ * letters and fades the specks out.
+ */
+const ZONE_CLEAN_RADIUS = 3;
+
+/** After that blur, anything darker than this (0-255) is printed. */
+const ZONE_CLEAN_THRESHOLD = 200;
+
+/**
+ * Two readings of a page overlapping by more than this share of the smaller
+ * word are the same word.
+ */
+const SAME_WORD_OVERLAP = 0.3;
+
+/** A word read with less confidence than this (0-100) gives way to any surer word it touches. */
+const WEAK_WORD_CONF = 30;
+
 /** Photos are shrunk to this on their long side before going into the PDF. */
 const PHOTO_MAX_SIDE = 2200;
 const PHOTO_JPEG_QUALITY = 0.72;
@@ -39,8 +59,11 @@ export type ReadResult = {
   image: HTMLCanvasElement;
   words: OcrWord[];
   text: string;
-  /** Reads one area of a scanned page 1 again, close up. Null when page 1 has real text. */
-  readZone: ((box: Box) => Promise<ZoneReading>) | null;
+  /**
+   * Reads one area of a scanned page 1 again, close up: as scanned, then
+   * cleaned up. Null when page 1 has real text.
+   */
+  readZone: ((box: Box) => Promise<ZoneReading[]>) | null;
   /** Frees the PDF once the zones have been read. */
   close: () => Promise<void>;
 };
@@ -105,6 +128,69 @@ const ocrCanvas = async (
   return { words, text: result.data.text ?? "", conf: result.data.confidence };
 };
 
+const overlap = (a: Box, b: Box) => {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  if (w <= 0 || h <= 0) return 0;
+  return (w * h) / Math.max(Math.min(a.w * a.h, b.w * b.h), 1e-9);
+};
+
+/**
+ * One set of words from two readings of the same page. Where they overlap the
+ * surer word is kept, so a label one reading missed, or read as a line of
+ * nonsense on top of the real one, comes from the other.
+ */
+const mergeReadings = (...readings: OcrWord[][]) => {
+  const merged: OcrWord[] = [];
+  for (const word of readings.flat().sort((a, b) => b.conf - a.conf)) {
+    const limit = word.conf < WEAK_WORD_CONF ? 0 : SAME_WORD_OVERLAP;
+    if (!merged.some((kept) => overlap(kept.box, word.box) > limit)) merged.push(word);
+  }
+  return merged;
+};
+
+/** See ZONE_CLEAN_RADIUS: a box blur, then back to black and white. */
+const cleanScan = (canvas: HTMLCanvasElement) => {
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  const { width, height } = canvas;
+  const image = context.getImageData(0, 0, width, height);
+  const px = image.data;
+  const r = ZONE_CLEAN_RADIUS;
+  const span = r * 2 + 1;
+  const grey = new Float32Array(width * height);
+  const across = new Float32Array(width * height);
+  const clampX = (x: number) => Math.min(width - 1, Math.max(0, x));
+  const clampY = (y: number) => Math.min(height - 1, Math.max(0, y));
+
+  for (let i = 0; i < grey.length; i += 1) {
+    grey[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+  }
+
+  // Running sums along each row, then down each column.
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    let sum = 0;
+    for (let x = -r; x <= r; x += 1) sum += grey[row + clampX(x)];
+    for (let x = 0; x < width; x += 1) {
+      across[row + x] = sum / span;
+      sum += grey[row + clampX(x + r + 1)] - grey[row + clampX(x - r)];
+    }
+  }
+  for (let x = 0; x < width; x += 1) {
+    let sum = 0;
+    for (let y = -r; y <= r; y += 1) sum += across[clampY(y) * width + x];
+    for (let y = 0; y < height; y += 1) {
+      const value = sum / span < ZONE_CLEAN_THRESHOLD ? 0 : 255;
+      const i = (y * width + x) * 4;
+      px[i] = px[i + 1] = px[i + 2] = value;
+      sum += across[clampY(y + r + 1) * width + x] - across[clampY(y - r) * width + x];
+    }
+  }
+
+  context.putImageData(image, 0, 0);
+};
+
 const readPdf = async (file: File, onProgress?: (p: ReadProgress) => void): Promise<ReadResult> => {
   const pdfjs = await loadPdfJs();
   const data = new Uint8Array(await file.arrayBuffer());
@@ -146,7 +232,7 @@ const readPdf = async (file: File, onProgress?: (p: ReadProgress) => void): Prom
       const block = await ocrCanvas(canvas, "6");
       texts.push(read.text, block.text);
       if (n === 1) {
-        firstWords = read.words;
+        firstWords = mergeReadings(read.words, block.words);
         scanned = true;
       }
     }
@@ -155,7 +241,7 @@ const readPdf = async (file: File, onProgress?: (p: ReadProgress) => void): Prom
     page.cleanup();
   }
 
-  const readZone = async (box: Box): Promise<ZoneReading> => {
+  const readZone = async (box: Box): Promise<ZoneReading[]> => {
     const page = await doc.getPage(1);
     const base = page.getViewport({ scale: 1 });
     const scale = (OCR_WIDTH * ZONE_ZOOM) / base.width;
@@ -175,8 +261,11 @@ const readPdf = async (file: File, onProgress?: (p: ReadProgress) => void): Prom
     await page.render({ canvas, canvasContext: context, viewport }).promise;
 
     // Taller than about two lines of print: read as a block rather than a line.
-    const read = await ocrCanvas(canvas, box.h > 0.03 ? "6" : "7");
-    return { text: read.text.trim(), conf: read.conf };
+    const layout = box.h > 0.03 ? "6" : "7";
+    const asScanned = await ocrCanvas(canvas, layout);
+    cleanScan(canvas);
+    const cleaned = await ocrCanvas(canvas, layout);
+    return [asScanned, cleaned].map((read) => ({ text: read.text.trim(), conf: read.conf }));
   };
 
   return {

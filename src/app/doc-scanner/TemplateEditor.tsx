@@ -109,7 +109,7 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
     if (!text) return { ...field, anchor: undefined };
     // Anywhere on the page, preferring the copy nearest the value box.
     const match = findPhrase(sampleWords, text, field.box, Infinity);
-    return { ...field, anchor: { text, box: match?.box ?? field.anchor!.box } };
+    return { ...field, anchor: { text, box: match?.box } };
   };
 
   const addField = (box: Box) => {
@@ -214,7 +214,7 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
   const overlays: Overlay[] = [
     ...(showWords ? words.map((w) => ({ box: w.box, variant: "word" as const })) : []),
     ...fields.flatMap((f, i) => [
-      ...(f.anchor && i === selected ? [{ box: f.anchor.box, variant: "anchor" as const }] : []),
+      ...(f.anchor?.box && i === selected ? [{ box: f.anchor.box, variant: "anchor" as const }] : []),
       { box: f.box, label: f.label, variant: i === selected ? ("new" as const) : ("field" as const) }
     ])
   ];
@@ -321,12 +321,17 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
                   className="control"
                   value={field.anchor?.text ?? ""}
                   onChange={(e) =>
-                    updateField(i, { anchor: { text: e.target.value, box: field.anchor?.box ?? field.box } })
+                    updateField(i, { anchor: { text: e.target.value, box: field.anchor?.box } })
                   }
                   onBlur={() => updateField(i, reanchor(fields[i]))}
                   placeholder="e.g. Your Ref."
                 />
               </label>
+              {field.anchor?.text.trim() && !field.anchor.box && words.length > 0 && (
+                <p className="helper-text" style={{ margin: 0, color: "#a51620" }}>
+                  Not found on the sample. Type it exactly as printed, or leave it blank.
+                </p>
+              )}
               <div className="ds-inline" style={{ justifyContent: "space-between" }}>
                 <label className="ds-inline helper-text" style={{ margin: 0 }}>
                   <input type="checkbox" checked={Boolean(field.required)} onChange={(e) => updateField(i, { required: e.target.checked })} />

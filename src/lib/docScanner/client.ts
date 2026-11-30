@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase";
-import { cleanValue, extractFields, matchTemplate } from "./extract";
+import { cleanValue, extractFields, hasPrefix, matchTemplate } from "./extract";
 import { readDocument, sha256, toPdf, type ReadProgress, type ReadResult } from "./read";
 import type { DocTemplate, FieldResult } from "./types";
 
@@ -40,6 +40,10 @@ const ZONE_MIN_CONFIDENCE = 60;
  * surer than the whole-page one and makes sense - small print is often
  * misread on the whole page, but a close-up can clip a value that runs to
  * the edge of its box, so neither always wins.
+ *
+ * A close-up that includes the field's printed prefix ("SPN0030760") wins
+ * however unsure OCR says it is: cleaned-up grey print reads correctly but
+ * with low confidence.
  */
 const refineFields = async (
   fields: Record<string, FieldResult>,
@@ -52,13 +56,23 @@ const refineFields = async (
     const current = fields[field.key];
     if (!current?.box) continue;
 
-    const zone = await readZone(current.box);
-    if (zone.conf < ZONE_MIN_CONFIDENCE) continue;
-    if (current.ok && current.value && zone.conf <= (current.conf ?? 0)) continue;
+    const readings = (await readZone(current.box))
+      .map((zone) => ({ zone, clean: cleanValue(zone.text, field.kind, field.prefix) }))
+      .filter(({ clean }) => clean.ok && clean.value)
+      .sort((a, b) => b.zone.conf - a.zone.conf);
 
-    const clean = cleanValue(zone.text, field.kind, field.prefix);
-    if (clean.ok && clean.value) {
-      refined[field.key] = { ...current, value: clean.value, ok: true, conf: Math.round(zone.conf) };
+    const prefixed = readings.find(({ zone }) => hasPrefix(zone.text, field.prefix));
+    const surest = readings[0];
+    const chosen =
+      prefixed ??
+      (surest &&
+      surest.zone.conf >= ZONE_MIN_CONFIDENCE &&
+      !(current.ok && current.value && surest.zone.conf <= (current.conf ?? 0))
+        ? surest
+        : null);
+
+    if (chosen) {
+      refined[field.key] = { ...current, value: chosen.clean.value, ok: true, conf: Math.round(chosen.zone.conf) };
     }
   }
 

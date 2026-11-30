@@ -31,9 +31,9 @@ export type TemplateField = {
   /**
    * The printed label beside the value ("Your Ref."). Scans never land in
    * exactly the same place, so the label is found first and the value box is
-   * moved along with it.
+   * moved along with it. No box when the label wasn't found on the sample.
    */
-  anchor?: { text: string; box: Box };
+  anchor?: { text: string; box?: Box };
 };
 
 export type DocTemplate = {

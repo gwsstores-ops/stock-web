@@ -217,13 +217,21 @@ const LOOKALIKES: Record<string, string> = {
 
 const escape = (c: string) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Drops the prefix and anything read before it, e.g. a speck: "i 500023052" -> "0023052". */
-const stripPrefix = (value: string, prefix?: string) => {
-  if (!prefix) return value;
+/** The prefix at the start of the value or of a word in it, e.g. "_ SPN0030760". */
+const findPrefix = (value: string, prefix: string) => {
   const pattern = [...prefix.toUpperCase()]
     .map((c) => `[${[...(LOOKALIKES[c] ?? c)].map(escape).join("")}]`)
     .join("");
-  const match = value.match(new RegExp(`(?:^|\\s)${pattern}`, "i"));
+  return value.match(new RegExp(`(?:^|[^A-Z0-9])${pattern}`, "i"));
+};
+
+/** Whether a reading includes the field's printed prefix - good evidence it's the real value. */
+export const hasPrefix = (value: string, prefix?: string) => Boolean(prefix && findPrefix(value, prefix));
+
+/** Drops the prefix and anything read before it, e.g. a speck: "i 500023052" -> "0023052". */
+const stripPrefix = (value: string, prefix?: string) => {
+  if (!prefix) return value;
+  const match = findPrefix(value, prefix);
   return match ? value.slice(match.index! + match[0].length) : value;
 };
 
@@ -259,7 +267,9 @@ const toIsoDate = (raw: string): string | null => {
 /** Tidies a value read off the page. ok is false when it doesn't look right. */
 export const cleanValue = (raw: string, kind: FieldKind, prefix?: string) => {
   const text = stripPrefix(raw.replace(/\s+/g, " ").trim(), prefix)
-    .replace(/^[\s|!\[\]{}()_~*:;,.'"`§]+|[\s|!\[\]{}()_~*:;,'"`§]+$/g, "")
+    .replace(/^[\s|!\[\]{}()_~*:;,.'"`§]+|[\s|!\[\]{}()_~*:;,'"`§\-—–]+$/g, "")
+    // A full stop after a number is a speck or the end of a sentence.
+    .replace(/(\d)\.$/, "$1")
     .trim();
 
   if (kind === "number") {
@@ -284,14 +294,14 @@ export const extractFields = (
   const anchors = new Map<string, PhraseMatch>();
 
   for (const field of template.fields) {
-    if (!field.anchor) continue;
+    if (!field.anchor?.box) continue;
     const match = findPhrase(words, field.anchor.text, field.anchor.box);
     if (match) anchors.set(field.key, match);
   }
 
   const found = template.fields.filter((f) => anchors.has(f.key));
-  const fitX = fitAxis(found.map((f) => [f.anchor!.box.x, anchors.get(f.key)!.box.x]));
-  const fitY = fitAxis(found.map((f) => [centre(f.anchor!.box).y, centre(anchors.get(f.key)!.box).y]));
+  const fitX = fitAxis(found.map((f) => [f.anchor!.box!.x, anchors.get(f.key)!.box.x]));
+  const fitY = fitAxis(found.map((f) => [centre(f.anchor!.box!).y, centre(anchors.get(f.key)!.box).y]));
 
   const anchorWords = new Set([...anchors.values()].flatMap((m) => m.words));
   const results: Record<string, FieldResult> = {};
@@ -331,7 +341,7 @@ type Fit = { scale: number; shift: number };
 const placeBox = (field: TemplateField, anchor: PhraseMatch | undefined, fitX: Fit, fitY: Fit): Box => {
   const { box } = field;
 
-  if (anchor && field.anchor) {
+  if (anchor && field.anchor?.box) {
     // Same position relative to its own label as on the sample - measured from
     // the label's middle, since a smudge can make OCR's box for it too tall.
     const sampleMiddle = centre(field.anchor.box).y;
