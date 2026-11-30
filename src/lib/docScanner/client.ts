@@ -56,15 +56,19 @@ const refineFields = async (
     const current = fields[field.key];
     if (!current?.box) continue;
 
+    // As scanned, then cleaned up.
     const readings = (await readZone(current.box))
       .map((zone) => ({ zone, clean: cleanValue(zone.text, field.kind, field.prefix) }))
-      .filter(({ clean }) => clean.ok && clean.value)
-      .sort((a, b) => b.zone.conf - a.zone.conf);
+      .filter(({ clean }) => clean.ok && clean.value);
 
-    const prefixed = readings.find(({ zone }) => hasPrefix(zone.text, field.prefix));
-    const surest = readings[0];
+    // A close-up agreeing with the whole page settles it. Otherwise the
+    // cleaned-up one, which reads grey print right even when OCR rates it low.
+    const prefixed = readings.filter(({ zone }) => hasPrefix(zone.text, field.prefix));
+    if (prefixed.some(({ clean }) => clean.value === current.value)) continue;
+
+    const surest = [...readings].sort((a, b) => b.zone.conf - a.zone.conf)[0];
     const chosen =
-      prefixed ??
+      prefixed.at(-1) ??
       (surest &&
       surest.zone.conf >= ZONE_MIN_CONFIDENCE &&
       !(current.ok && current.value && surest.zone.conf <= (current.conf ?? 0))

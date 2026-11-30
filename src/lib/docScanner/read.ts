@@ -21,8 +21,13 @@ const OCR_WIDTH = 2400;
  */
 const ZONE_ZOOM = 2;
 
-/** A little room around a field's box, as a fraction of the page. */
-const ZONE_MARGIN = 0.003;
+/**
+ * A little room around a field's box, as a fraction of the page - more across
+ * than down, since a box drawn tight round a short value can clip its first
+ * letter on another scan, while the next line is close below.
+ */
+const ZONE_MARGIN_X = 0.008;
+const ZONE_MARGIN_Y = 0.003;
 
 /**
  * Grey print (e.g. the picking list header) is scanned as a pattern of dots,
@@ -247,13 +252,13 @@ const readPdf = async (file: File, onProgress?: (p: ReadProgress) => void): Prom
     const scale = (OCR_WIDTH * ZONE_ZOOM) / base.width;
     const full = page.getViewport({ scale });
 
-    const x = Math.max(0, box.x - ZONE_MARGIN) * full.width;
-    const y = Math.max(0, box.y - ZONE_MARGIN) * full.height;
+    const x = Math.max(0, box.x - ZONE_MARGIN_X) * full.width;
+    const y = Math.max(0, box.y - ZONE_MARGIN_Y) * full.height;
     const viewport = page.getViewport({ scale, offsetX: -x, offsetY: -y });
 
     const canvas = document.createElement("canvas");
-    canvas.width = Math.ceil((box.w + ZONE_MARGIN * 2) * full.width);
-    canvas.height = Math.ceil((box.h + ZONE_MARGIN * 2) * full.height);
+    canvas.width = Math.ceil((box.w + ZONE_MARGIN_X * 2) * full.width);
+    canvas.height = Math.ceil((box.h + ZONE_MARGIN_Y * 2) * full.height);
     const context = canvas.getContext("2d");
     if (!context) throw new Error("This browser can't draw the page");
     context.fillStyle = "#fff";

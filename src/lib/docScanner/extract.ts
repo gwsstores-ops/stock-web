@@ -300,14 +300,14 @@ export const extractFields = (
   }
 
   const found = template.fields.filter((f) => anchors.has(f.key));
-  const fitX = fitAxis(found.map((f) => [f.anchor!.box!.x, anchors.get(f.key)!.box.x]));
+  const fitX = fitAxis(found.map((f) => [labelEdge(f, f.anchor!.box!), labelEdge(f, anchors.get(f.key)!.box)]));
   const fitY = fitAxis(found.map((f) => [centre(f.anchor!.box!).y, centre(anchors.get(f.key)!.box).y]));
 
   const anchorWords = new Set([...anchors.values()].flatMap((m) => m.words));
   const results: Record<string, FieldResult> = {};
 
   for (const field of template.fields) {
-    const target = placeBox(field, anchors.get(field.key), fitX, fitY);
+    const target = stopAtNextLabel(placeBox(field, anchors.get(field.key), fitX, fitY), anchors.get(field.key), anchors);
 
     const inside = words.filter((w) => {
       if (anchorWords.has(w) || isJunk(w)) return false;
@@ -338,6 +338,32 @@ export const extractFields = (
 
 type Fit = { scale: number; shift: number };
 
+/**
+ * The end of a label that its value is measured from: the right-hand end when
+ * the value follows the label on its line. OCR often loses or adds a mark at
+ * the start of a label ("icking Note No.", "(Entered By") but the end where
+ * the value begins stays put.
+ */
+const labelEdge = (field: TemplateField, label: Box) =>
+  field.anchor?.box && field.box.x >= field.anchor.box.x + field.anchor.box.w - 0.01 ? label.x + label.w : label.x;
+
+/**
+ * Cuts a value box off where the next label down in the same column starts.
+ * A box drawn round a two-line customer would otherwise take in the Ref line
+ * below a one-line customer.
+ */
+const stopAtNextLabel = (target: Box, own: PhraseMatch | undefined, anchors: Map<string, PhraseMatch>): Box => {
+  if (!own) return target;
+  const ownBottom = own.box.y + own.box.h;
+  const below = [...anchors.values()]
+    .filter((other) => other !== own)
+    .filter((other) => other.box.x < own.box.x + own.box.w && other.box.x + other.box.w > own.box.x)
+    .map((other) => other.box.y)
+    .filter((top) => top >= ownBottom - own.box.h * 0.3 && top > target.y && top < target.y + target.h);
+  if (!below.length) return target;
+  return { ...target, h: Math.min(...below) - target.y };
+};
+
 const placeBox = (field: TemplateField, anchor: PhraseMatch | undefined, fitX: Fit, fitY: Fit): Box => {
   const { box } = field;
 
@@ -347,7 +373,7 @@ const placeBox = (field: TemplateField, anchor: PhraseMatch | undefined, fitX: F
     const sampleMiddle = centre(field.anchor.box).y;
     const foundMiddle = centre(anchor.box).y;
     return {
-      x: anchor.box.x + (box.x - field.anchor.box.x) * fitX.scale,
+      x: labelEdge(field, anchor.box) + (box.x - labelEdge(field, field.anchor.box)) * fitX.scale,
       y: foundMiddle + (box.y - sampleMiddle) * fitY.scale,
       w: box.w * fitX.scale,
       h: box.h * fitY.scale
