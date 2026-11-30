@@ -79,6 +79,10 @@ a {
   width: min(100%, 980px);
 }
 
+.page-shell-full {
+  width: min(100%, 1800px);
+}
+
 .app-header {
   margin-bottom: 22px;
 }
@@ -1485,6 +1489,11 @@ button.ds-item:hover {
   .ds-split {
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     align-items: start;
+  }
+
+  /* The sample page takes everything but a fixed column for the field list. */
+  .ds-split-editor {
+    grid-template-columns: minmax(0, 1fr) 360px;
   }
 }
 

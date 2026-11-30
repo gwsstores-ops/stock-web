@@ -245,7 +245,7 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
       )}
       {busy && <p className="helper-text">{busy}</p>}
 
-      <div className="ds-split">
+      <div className="ds-split ds-split-editor">
         <div>
           {image ? (
             <PageView src={image} overlays={overlays} onDraw={busy ? undefined : addField} />

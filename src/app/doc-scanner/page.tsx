@@ -64,8 +64,11 @@ export default function DocScannerPage() {
     setEditing(undefined);
   };
 
+  // The template editor gets the whole screen so the sample page is big enough to draw on.
+  const shellWidth = tab === "templates" && editing !== undefined ? "page-shell-full" : "page-shell-wide";
+
   return (
-    <main className="page-shell page-shell-wide">
+    <main className={`page-shell ${shellWidth}`}>
       <AppHeader title="Doc Scanner" />
 
       <div className="ds-tabs" role="tablist">
