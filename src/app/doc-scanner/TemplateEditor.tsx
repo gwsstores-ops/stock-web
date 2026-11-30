@@ -311,7 +311,7 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
                     className="control"
                     value={field.prefix ?? ""}
                     onChange={(e) => updateField(i, { prefix: e.target.value.trim() || undefined })}
-                    placeholder="SO"
+                    placeholder="e.g. SO"
                   />
                 </label>
               </div>
