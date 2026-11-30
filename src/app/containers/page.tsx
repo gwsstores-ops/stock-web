@@ -17,8 +17,12 @@ type CardGroup = {
   key: string;
   title: string;
   eta: string;
+  deliveredDate: string | null;
   unmapped: boolean;
 };
+
+/** findTEU reports delivery as "Delivered by Truck" or "Gate out full by Truck" at the destination */
+const isDelivered = (row: ApiRow) => /deliver|gate out full/i.test(row.lastStatus);
 
 const groupKey = (row: ApiRow) =>
   [row.originPort, row.originDate, row.destPort, row.eta, row.lastLocation, row.lastStatus, row.lastStatusDate].join(
@@ -101,6 +105,7 @@ export default function ContainersPage() {
         key: groupKey(first),
         title,
         eta: first.eta,
+        deliveredDate: isDelivered(first) ? first.lastStatusDate : null,
         unmapped: grouped.some((r) => !r.supplierRef)
       };
     });
@@ -195,6 +200,11 @@ export default function ContainersPage() {
                 <div key={card.key} className="container-card">
                   <div className="container-card-title">{card.title}</div>
                   <div className="container-card-eta">ETA {card.eta ? formatDate(card.eta) : "-"}</div>
+                  {card.deliveredDate !== null && (
+                    <div className="container-card-unmapped" style={{ color: "var(--green-600)" }}>
+                      Delivered{card.deliveredDate ? ` ${formatDate(card.deliveredDate)}` : ""}
+                    </div>
+                  )}
                   {card.unmapped && (
                     <div className="container-card-unmapped">Supplier ref not set yet</div>
                   )}
