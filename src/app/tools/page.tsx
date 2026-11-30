@@ -14,6 +14,11 @@ const tools = [
     icon: "/icons/label-icon.svg"
   },
   {
+    href: "/doc-scanner",
+    label: "Doc Scanner",
+    icon: "/icons/doc-scanner.svg"
+  },
+  {
     href: "/admin",
     label: "Admin",
     icon: "/icons/admin-icon.svg"

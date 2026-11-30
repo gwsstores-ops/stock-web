@@ -1,0 +1,321 @@
+import type { Box, OcrWord } from "./types";
+
+/**
+ * Reads a document in the browser: page 1's words with their positions (for
+ * the template fields) and every page's text (for search).
+ *
+ * A PDF's own text layer is used when it has one; scans are rendered and read
+ * with Tesseract. Photos are first turned into a PDF so everything is stored
+ * the same way.
+ */
+
+/** Below this many words a page is treated as a scan rather than a text PDF. */
+const TEXT_LAYER_MIN_WORDS = 12;
+
+/** Pages are rendered this wide for OCR - about 290 dpi on A4. */
+const OCR_WIDTH = 2400;
+
+/**
+ * Each field's box is read again on its own, drawn this many times larger
+ * than for the whole page. Small print reads far better that way.
+ */
+const ZONE_ZOOM = 2;
+
+/** A little room around a field's box, as a fraction of the page. */
+const ZONE_MARGIN = 0.003;
+
+/** Photos are shrunk to this on their long side before going into the PDF. */
+const PHOTO_MAX_SIDE = 2200;
+const PHOTO_JPEG_QUALITY = 0.72;
+
+/** See src/lib/containers/extract.ts - scans often use JBIG2 images, which need these. */
+const PDFJS_WASM_URL = "/pdfjs-wasm/";
+
+export type ZoneReading = { text: string; conf: number };
+
+export type ReadResult = {
+  pages: number;
+  /** Page 1 as rendered, for showing the boxes on. */
+  image: HTMLCanvasElement;
+  words: OcrWord[];
+  text: string;
+  /** Reads one area of a scanned page 1 again, close up. Null when page 1 has real text. */
+  readZone: ((box: Box) => Promise<ZoneReading>) | null;
+  /** Frees the PDF once the zones have been read. */
+  close: () => Promise<void>;
+};
+
+export type ReadProgress = { page: number; pages: number; stage: "text" | "ocr" };
+
+type PdfJs = typeof import("pdfjs-dist");
+type TesseractWorker = Awaited<ReturnType<typeof import("tesseract.js")["createWorker"]>>;
+
+let pdfjsPromise: Promise<PdfJs> | null = null;
+let workerPromise: Promise<TesseractWorker> | null = null;
+
+const loadPdfJs = () => {
+  if (!pdfjsPromise) {
+    pdfjsPromise = import("pdfjs-dist").then((pdfjs) => {
+      pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+      return pdfjs;
+    });
+  }
+  return pdfjsPromise;
+};
+
+/** One OCR worker for the whole session; starting one takes a few seconds. */
+const loadWorker = () => {
+  if (!workerPromise) {
+    workerPromise = import("tesseract.js").then(({ createWorker }) => createWorker("eng"));
+  }
+  return workerPromise;
+};
+
+type TessWord = { text: string; confidence: number; bbox: { x0: number; y0: number; x1: number; y1: number } };
+type TessBlock = { paragraphs: { lines: { words: TessWord[] }[] }[] };
+
+/** Tesseract page layouts: 3 finds the layout itself, 6 is one block, 7 one line. */
+type Layout = "3" | "6" | "7";
+
+const ocrCanvas = async (
+  canvas: HTMLCanvasElement,
+  layout: Layout = "3"
+): Promise<{ words: OcrWord[]; text: string; conf: number }> => {
+  const worker = await loadWorker();
+  await worker.setParameters({ tessedit_pageseg_mode: layout as never });
+  // Word boxes only come back when blocks output is asked for explicitly.
+  const result = await worker.recognize(canvas, {}, { blocks: true, text: true });
+  const blocks = ((result.data as unknown as { blocks?: TessBlock[] | null }).blocks ?? []) as TessBlock[];
+  const { width, height } = canvas;
+
+  const words = blocks
+    .flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words)))
+    .filter((w) => w.text.trim())
+    .map((w) => ({
+      text: w.text,
+      conf: Math.round(w.confidence),
+      box: {
+        x: w.bbox.x0 / width,
+        y: w.bbox.y0 / height,
+        w: (w.bbox.x1 - w.bbox.x0) / width,
+        h: (w.bbox.y1 - w.bbox.y0) / height
+      }
+    }));
+
+  return { words, text: result.data.text ?? "", conf: result.data.confidence };
+};
+
+const readPdf = async (file: File, onProgress?: (p: ReadProgress) => void): Promise<ReadResult> => {
+  const pdfjs = await loadPdfJs();
+  const data = new Uint8Array(await file.arrayBuffer());
+  const doc = await pdfjs.getDocument({ data, useSystemFonts: true, wasmUrl: PDFJS_WASM_URL }).promise;
+
+  let image: HTMLCanvasElement | null = null;
+  let firstWords: OcrWord[] = [];
+  let scanned = false;
+  const texts: string[] = [];
+
+  for (let n = 1; n <= doc.numPages; n += 1) {
+    onProgress?.({ page: n, pages: doc.numPages, stage: "text" });
+
+    const page = await doc.getPage(n);
+    const base = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: OCR_WIDTH / base.width });
+
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("This browser can't draw the page");
+
+    // Page 1 is always drawn - it's shown with the boxes on it.
+    if (n === 1) await page.render({ canvas, canvasContext: context, viewport }).promise;
+
+    const words = textLayerWords(await page.getTextContent(), viewport);
+
+    if (words.length >= TEXT_LAYER_MIN_WORDS) {
+      texts.push(words.map((w) => w.text).join(" "));
+      if (n === 1) firstWords = words;
+    } else {
+      onProgress?.({ page: n, pages: doc.numPages, stage: "ocr" });
+      if (n !== 1) await page.render({ canvas, canvasContext: context, viewport }).promise;
+      const read = await ocrCanvas(canvas);
+      // Tesseract's own layout finding can skip a whole column (the item
+      // descriptions, heat numbers). Reading the page again as one block picks
+      // those up, so search sees both.
+      const block = await ocrCanvas(canvas, "6");
+      texts.push(read.text, block.text);
+      if (n === 1) {
+        firstWords = read.words;
+        scanned = true;
+      }
+    }
+
+    if (n === 1) image = canvas;
+    page.cleanup();
+  }
+
+  const readZone = async (box: Box): Promise<ZoneReading> => {
+    const page = await doc.getPage(1);
+    const base = page.getViewport({ scale: 1 });
+    const scale = (OCR_WIDTH * ZONE_ZOOM) / base.width;
+    const full = page.getViewport({ scale });
+
+    const x = Math.max(0, box.x - ZONE_MARGIN) * full.width;
+    const y = Math.max(0, box.y - ZONE_MARGIN) * full.height;
+    const viewport = page.getViewport({ scale, offsetX: -x, offsetY: -y });
+
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil((box.w + ZONE_MARGIN * 2) * full.width);
+    canvas.height = Math.ceil((box.h + ZONE_MARGIN * 2) * full.height);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("This browser can't draw the page");
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvas, canvasContext: context, viewport }).promise;
+
+    // Taller than about two lines of print: read as a block rather than a line.
+    const read = await ocrCanvas(canvas, box.h > 0.03 ? "6" : "7");
+    return { text: read.text.trim(), conf: read.conf };
+  };
+
+  return {
+    pages: doc.numPages,
+    image: image!,
+    words: firstWords,
+    text: texts.join("\n"),
+    readZone: scanned ? readZone : null,
+    close: () => doc.destroy()
+  };
+};
+
+type TextItem = { str?: string; transform?: number[]; width?: number; height?: number };
+
+/**
+ * Splits a text-layer run into words, sharing its width out by length.
+ * Positions are turned into fractions of the page, top-left based like OCR.
+ */
+const textLayerWords = (
+  content: { items: unknown[] },
+  viewport: { width: number; height: number; scale: number; convertToViewportPoint: (x: number, y: number) => number[] }
+): OcrWord[] => {
+  const words: OcrWord[] = [];
+
+  for (const raw of content.items as TextItem[]) {
+    if (!raw.str?.trim() || !raw.transform) continue;
+
+    const fontHeight = (raw.height || Math.hypot(raw.transform[2], raw.transform[3])) * viewport.scale;
+    const [left, baseline] = viewport.convertToViewportPoint(raw.transform[4], raw.transform[5]);
+    const totalWidth = (raw.width ?? 0) * viewport.scale;
+    const perChar = raw.str.length ? totalWidth / raw.str.length : 0;
+
+    let offset = 0;
+    for (const part of raw.str.split(/(\s+)/)) {
+      if (part.trim()) {
+        words.push({
+          text: part,
+          conf: 100,
+          box: {
+            x: (left + offset * perChar) / viewport.width,
+            y: (baseline - fontHeight) / viewport.height,
+            w: (part.length * perChar) / viewport.width,
+            h: fontHeight / viewport.height
+          }
+        });
+      }
+      offset += part.length;
+    }
+  }
+
+  return words;
+};
+
+const loadImage = (file: File) =>
+  new Promise<HTMLImageElement>((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error(`Could not open ${file.name}`));
+    };
+    img.src = url;
+  });
+
+/** Shrinks a photo to a sensible size as a JPEG. */
+const photoToJpeg = async (file: File) => {
+  const img = await loadImage(file);
+  const ratio = Math.min(1, PHOTO_MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(img.naturalWidth * ratio);
+  canvas.height = Math.round(img.naturalHeight * ratio);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("This browser can't draw the photo");
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/jpeg", PHOTO_JPEG_QUALITY)
+  );
+  if (!blob) throw new Error("Could not convert the photo");
+  return { bytes: new Uint8Array(await blob.arrayBuffer()), width: canvas.width, height: canvas.height };
+};
+
+/** Puts photos (one per page, in order) into a single PDF, each page sized to A4 width. */
+export const photosToPdf = async (photos: File[], name: string): Promise<File> => {
+  const { PDFDocument } = await import("pdf-lib");
+  const pdf = await PDFDocument.create();
+  const A4_WIDTH = 595;
+
+  for (const photo of photos) {
+    const jpeg = await photoToJpeg(photo);
+    const embedded = await pdf.embedJpg(jpeg.bytes);
+    const height = (A4_WIDTH * jpeg.height) / jpeg.width;
+    pdf.addPage([A4_WIDTH, height]).drawImage(embedded, { x: 0, y: 0, width: A4_WIDTH, height });
+  }
+
+  const bytes = await pdf.save();
+  return new File([bytes as BlobPart], name, { type: "application/pdf" });
+};
+
+/** Everything is stored as a PDF, so a single image is converted first. */
+export const toPdf = async (file: File): Promise<File> => {
+  if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) return file;
+  if (!file.type.startsWith("image/")) throw new Error(`${file.name} isn't a PDF or a photo`);
+  return photosToPdf([file], file.name.replace(/\.[^.]+$/, "") + ".pdf");
+};
+
+export const readDocument = (file: File, onProgress?: (p: ReadProgress) => void) =>
+  readPdf(file, onProgress);
+
+/** Draws page 1 of a stored PDF for viewing, without reading it. */
+export const renderFirstPage = async (url: string, width = 1200) => {
+  const pdfjs = await loadPdfJs();
+  const doc = await pdfjs.getDocument({ url, wasmUrl: PDFJS_WASM_URL }).promise;
+  const page = await doc.getPage(1);
+  const viewport = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("This browser can't draw the page");
+  await page.render({ canvas, canvasContext: context, viewport }).promise;
+  await doc.destroy();
+  return canvas.toDataURL("image/jpeg", 0.85);
+};
+
+/** Fetches a stored PDF back as a File, e.g. to read it again with another template. */
+export const downloadAsFile = async (url: string, name: string) => {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("Could not download the document");
+  return new File([await res.blob()], name, { type: "application/pdf" });
+};
+
+export const sha256 = async (file: File) => {
+  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+};

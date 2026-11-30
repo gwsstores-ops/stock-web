@@ -1,0 +1,90 @@
+/** A rectangle on a page, as fractions of the page width and height (0-1). */
+export type Box = { x: number; y: number; w: number; h: number };
+
+export type OcrWord = {
+  text: string;
+  /** Tesseract's confidence, 0-100. Words from a PDF's text layer are 100. */
+  conf: number;
+  box: Box;
+};
+
+/**
+ * How a value is tidied after it's read:
+ * - text: as printed, with stray border marks trimmed off the ends
+ * - number: the first run of digits, leading zeros dropped (SO0022928 -> 22928)
+ * - date: turned into yyyy-mm-dd so it sorts and filters
+ */
+export type FieldKind = "text" | "number" | "date";
+
+export type TemplateField = {
+  key: string;
+  label: string;
+  kind: FieldKind;
+  /**
+   * Printed in front of the value and dropped from it, e.g. "SO". Matched
+   * allowing for OCR's usual mix-ups, so "50" and "$0" also count as "SO".
+   */
+  prefix?: string;
+  required?: boolean;
+  /** Where the value sits on the sample. */
+  box: Box;
+  /**
+   * The printed label beside the value ("Your Ref."). Scans never land in
+   * exactly the same place, so the label is found first and the value box is
+   * moved along with it.
+   */
+  anchor?: { text: string; box: Box };
+};
+
+export type DocTemplate = {
+  id: number;
+  name: string;
+  /** Printed phrases that identify this kind of document. */
+  keywords: string[];
+  fields: TemplateField[];
+  sample_path?: string | null;
+};
+
+export type FieldResult = {
+  value: string;
+  /** Where the value was read from on page 1, for drawing it on the page. */
+  box: Box | null;
+  ok: boolean;
+  /** How sure the OCR was of the words read (0-100). */
+  conf?: number;
+};
+
+export type DocStatus = "indexed" | "review";
+
+export type DocRecord = {
+  id: number;
+  template_id: number | null;
+  template_name?: string | null;
+  file_path: string;
+  file_name: string;
+  source: string;
+  pages: number;
+  status: DocStatus;
+  fields: Record<string, FieldResult>;
+  doc_date: string | null;
+  created_at: string;
+};
+
+/** Suggested field names when drawing boxes on a template. */
+export const FIELD_PRESETS: { label: string; kind: FieldKind; prefix?: string }[] = [
+  { label: "Customer Ref (PO)", kind: "text" },
+  { label: "SO Number", kind: "number", prefix: "SO" },
+  { label: "Date", kind: "date" },
+  { label: "Pick Note No", kind: "text" },
+  { label: "Customer", kind: "text" },
+  { label: "Customer No", kind: "text" },
+  { label: "SO Entered By", kind: "text" },
+  { label: "Shipped By", kind: "text" },
+  { label: "Delivery Agent", kind: "text" }
+];
+
+export const fieldKey = (label: string) =>
+  label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_|_$/g, "");

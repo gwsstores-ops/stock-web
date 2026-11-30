@@ -1,0 +1,436 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import PageView, { type Overlay } from "./PageView";
+import { extractWith, json, uploadFile } from "@/lib/docScanner/client";
+import { findPhrase, suggestAnchor } from "@/lib/docScanner/extract";
+import { readDocument, toPdf, type ReadProgress } from "@/lib/docScanner/read";
+import {
+  FIELD_PRESETS,
+  fieldKey,
+  type Box,
+  type DocTemplate,
+  type FieldKind,
+  type FieldResult,
+  type OcrWord,
+  type TemplateField
+} from "@/lib/docScanner/types";
+
+type TemplateEditorProps = {
+  /** null for a new template. */
+  id: number | null;
+  onClose: () => void;
+  onSaved: () => void;
+};
+
+type Test = { name: string; image: string; matched: boolean; fields: Record<string, FieldResult> };
+
+const canvasToBlob = (canvas: HTMLCanvasElement) =>
+  new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Could not save the sample"))), "image/jpeg", 0.85)
+  );
+
+/**
+ * Set up a kind of document: upload a sample, drag a box around each value,
+ * name it, then try the template on other documents of the same kind.
+ */
+export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorProps) {
+  const [name, setName] = useState("");
+  const [keywords, setKeywords] = useState("");
+  const [fields, setFields] = useState<TemplateField[]>([]);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [image, setImage] = useState<string | null>(null);
+  const [words, setWords] = useState<OcrWord[]>([]);
+  const [samplePath, setSamplePath] = useState<string | null>(null);
+  const [showWords, setShowWords] = useState(false);
+  const [test, setTest] = useState<Test | null>(null);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  // A newly read sample, uploaded when the template is saved.
+  const newSample = useRef<HTMLCanvasElement | null>(null);
+  const sampleInput = useRef<HTMLInputElement>(null);
+  const testInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (id === null) return;
+    let active = true;
+
+    (async () => {
+      try {
+        const { template } = await json<{
+          template: DocTemplate & { sample_words: OcrWord[] | null; sample_url: string | null };
+        }>(await fetch(`/api/doc-scanner/templates/${id}`));
+        if (!active) return;
+        setName(template.name);
+        setKeywords(template.keywords.join("\n"));
+        setFields(template.fields);
+        setWords(template.sample_words ?? []);
+        setImage(template.sample_url);
+        setSamplePath(template.sample_path ?? null);
+      } catch (err) {
+        if (active) setError(err instanceof Error ? err.message : "Could not open the template");
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  const progress = (p: ReadProgress) =>
+    setBusy(p.stage === "ocr" ? `Reading page ${p.page} of ${p.pages}…` : "Opening…");
+
+  const loadSample = async (file: File) => {
+    setBusy("Opening…");
+    setError("");
+    try {
+      const read = await readDocument(await toPdf(file), progress);
+      await read.close();
+      newSample.current = read.image;
+      setImage(read.image.toDataURL("image/jpeg", 0.85));
+      setWords(read.words);
+      setTest(null);
+      if (!name) setName(file.name.replace(/\.[^.]+$/, ""));
+      // Boxes drawn on another sample would land in the wrong place on this one.
+      if (fields.length) {
+        setFields((current) => current.map((f) => reanchor(f, read.words)));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not read the sample");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  /** Finds a field's label again on the current sample, e.g. after it's renamed. */
+  const reanchor = (field: TemplateField, sampleWords = words): TemplateField => {
+    const text = field.anchor?.text.trim();
+    if (!text) return { ...field, anchor: undefined };
+    // Anywhere on the page, preferring the copy nearest the value box.
+    const match = findPhrase(sampleWords, text, field.box, Infinity);
+    return { ...field, anchor: { text, box: match?.box ?? field.anchor!.box } };
+  };
+
+  const addField = (box: Box) => {
+    const used = new Set(fields.map((f) => f.label));
+    const preset = FIELD_PRESETS.find((p) => !used.has(p.label)) ?? { label: `Field ${fields.length + 1}`, kind: "text" as FieldKind };
+    const anchor = suggestAnchor(words, box) ?? undefined;
+    const field: TemplateField = {
+      key: fieldKey(preset.label),
+      label: preset.label,
+      kind: preset.kind,
+      prefix: "prefix" in preset ? preset.prefix : undefined,
+      box,
+      anchor
+    };
+    setFields((current) => [...current, field]);
+    setSelected(fields.length);
+  };
+
+  const updateField = (index: number, change: Partial<TemplateField>) =>
+    setFields((current) => current.map((f, i) => (i === index ? { ...f, ...change } : f)));
+
+  const setLabel = (index: number, label: string) => {
+    const preset = FIELD_PRESETS.find((p) => p.label === label);
+    updateField(index, {
+      label,
+      key: fieldKey(label),
+      ...(preset ? { kind: preset.kind, prefix: preset.prefix } : {})
+    });
+  };
+
+  const buildTemplate = (): DocTemplate => {
+    const typed = keywords.split("\n").map((k) => k.trim()).filter(Boolean);
+    // Without keywords of its own, a template is recognised by its field labels.
+    const fallback = [...new Set(fields.map((f) => f.anchor?.text.trim()).filter((t): t is string => Boolean(t)))];
+    return { id: id ?? 0, name: name.trim(), keywords: typed.length ? typed : fallback, fields };
+  };
+
+  const runTest = async (file: File) => {
+    setBusy("Opening…");
+    setError("");
+    try {
+      const { read, matched, fields: found } = await extractWith(await toPdf(file), buildTemplate(), progress);
+      setTest({ name: file.name, image: read.image.toDataURL("image/jpeg", 0.8), matched, fields: found });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not read the document");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const save = async () => {
+    const keys = fields.map((f) => f.key);
+    if (!name.trim()) return setError("Give the template a name");
+    if (!image) return setError("Upload a sample first");
+    if (!fields.length) return setError("Draw at least one box");
+    if (keys.some((k) => !k)) return setError("Every box needs a name");
+    if (new Set(keys).size !== keys.length) return setError("Two boxes have the same name");
+
+    setBusy("Saving…");
+    setError("");
+    try {
+      const template = buildTemplate();
+      const body: Record<string, unknown> = { name: template.name, keywords: template.keywords, fields };
+
+      if (newSample.current) {
+        const blob = await canvasToBlob(newSample.current);
+        body.sample_path = await uploadFile(blob, `${fieldKey(template.name) || "sample"}.jpg`, "samples");
+        body.sample_words = words;
+      } else if (!samplePath) {
+        body.sample_words = words;
+      }
+
+      await json(
+        await fetch(id === null ? "/api/doc-scanner/templates" : `/api/doc-scanner/templates/${id}`, {
+          method: id === null ? "POST" : "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        })
+      );
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const remove = async () => {
+    if (id === null) return onClose();
+    setBusy("Deleting…");
+    try {
+      await json(await fetch(`/api/doc-scanner/templates/${id}`, { method: "DELETE" }));
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete");
+      setBusy("");
+    }
+  };
+
+  const overlays: Overlay[] = [
+    ...(showWords ? words.map((w) => ({ box: w.box, variant: "word" as const })) : []),
+    ...fields.flatMap((f, i) => [
+      ...(f.anchor && i === selected ? [{ box: f.anchor.box, variant: "anchor" as const }] : []),
+      { box: f.box, label: f.label, variant: i === selected ? ("new" as const) : ("field" as const) }
+    ])
+  ];
+
+  const testOverlays: Overlay[] = test
+    ? fields
+        .filter((f) => test.fields[f.key]?.box)
+        .map((f) => ({ box: test.fields[f.key].box!, label: f.label, variant: test.fields[f.key].ok ? "field" : "bad" }))
+    : [];
+
+  return (
+    <section className="panel">
+      <div className="section-heading">
+        <div>
+          <p className="section-kicker">{id === null ? "New template" : "Edit template"}</p>
+          <h2>{name || "Untitled"}</h2>
+          <p>Drag a box around each value on the sample - just the value, not its printed label.</p>
+        </div>
+        <button type="button" className="button button-secondary" onClick={onClose}>
+          Close
+        </button>
+      </div>
+
+      {error && (
+        <p className="helper-text" role="alert" style={{ color: "#a51620" }}>
+          {error}
+        </p>
+      )}
+      {busy && <p className="helper-text">{busy}</p>}
+
+      <div className="ds-split">
+        <div>
+          {image ? (
+            <PageView src={image} overlays={overlays} onDraw={busy ? undefined : addField} />
+          ) : (
+            <div className="ds-drop">
+              <span className="helper-text" style={{ margin: 0 }}>Start with a good, typical example</span>
+              <button type="button" className="button button-primary" onClick={() => sampleInput.current?.click()} disabled={Boolean(busy)}>
+                Upload sample
+              </button>
+            </div>
+          )}
+
+          {image && (
+            <div className="ds-inline" style={{ marginTop: 10 }}>
+              <label className="ds-inline helper-text" style={{ margin: 0 }}>
+                <input type="checkbox" checked={showWords} onChange={(e) => setShowWords(e.target.checked)} />
+                Show the words it read
+              </label>
+              <button type="button" className="button button-secondary" onClick={() => sampleInput.current?.click()} disabled={Boolean(busy)}>
+                Change sample
+              </button>
+            </div>
+          )}
+          <input
+            ref={sampleInput}
+            type="file"
+            accept="application/pdf,image/*"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) loadSample(file);
+              e.target.value = "";
+            }}
+          />
+        </div>
+
+        <div className="form-stack">
+          <label className="field">
+            <span className="field-label">Template name</span>
+            <input className="control" value={name} onChange={(e) => setName(e.target.value)} placeholder="Delivery Note" />
+          </label>
+
+          {fields.length === 0 && image && <p className="helper-text">No boxes yet - drag on the page to draw one.</p>}
+
+          {fields.map((field, i) => (
+            <div key={i} className="ds-field-row" onFocus={() => setSelected(i)} style={i === selected ? { borderColor: "var(--blue-700)" } : undefined}>
+              <label className="field">
+                <span className="field-label">Name</span>
+                <input className="control" list="ds-field-presets" value={field.label} onChange={(e) => setLabel(i, e.target.value)} />
+              </label>
+              <div className="ds-inline">
+                <label className="field" style={{ flex: 1 }}>
+                  <span className="field-label">Type</span>
+                  <select className="control" value={field.kind} onChange={(e) => updateField(i, { kind: e.target.value as FieldKind })}>
+                    <option value="text">Text</option>
+                    <option value="number">Number</option>
+                    <option value="date">Date</option>
+                  </select>
+                </label>
+                <label className="field" style={{ width: 90 }}>
+                  <span className="field-label">Prefix</span>
+                  <input
+                    className="control"
+                    value={field.prefix ?? ""}
+                    onChange={(e) => updateField(i, { prefix: e.target.value.trim() || undefined })}
+                    placeholder="SO"
+                  />
+                </label>
+              </div>
+              <label className="field">
+                <span className="field-label">Printed label beside it</span>
+                <input
+                  className="control"
+                  value={field.anchor?.text ?? ""}
+                  onChange={(e) =>
+                    updateField(i, { anchor: { text: e.target.value, box: field.anchor?.box ?? field.box } })
+                  }
+                  onBlur={() => updateField(i, reanchor(fields[i]))}
+                  placeholder="e.g. Your Ref."
+                />
+              </label>
+              <div className="ds-inline" style={{ justifyContent: "space-between" }}>
+                <label className="ds-inline helper-text" style={{ margin: 0 }}>
+                  <input type="checkbox" checked={Boolean(field.required)} onChange={(e) => updateField(i, { required: e.target.checked })} />
+                  Must be filled in
+                </label>
+                <button
+                  type="button"
+                  className="button button-danger"
+                  style={{ minHeight: 36 }}
+                  onClick={() => {
+                    setFields((current) => current.filter((_, j) => j !== i));
+                    setSelected(null);
+                  }}
+                >
+                  Remove box
+                </button>
+              </div>
+            </div>
+          ))}
+          <datalist id="ds-field-presets">
+            {FIELD_PRESETS.map((p) => (
+              <option key={p.label} value={p.label} />
+            ))}
+          </datalist>
+
+          <label className="field">
+            <span className="field-label">Recognised by (one phrase per line)</span>
+            <textarea
+              className="control"
+              style={{ minHeight: 90, paddingTop: 10 }}
+              value={keywords}
+              onChange={(e) => setKeywords(e.target.value)}
+              placeholder={"Printed words only this kind of document has, e.g.\nSales Delivery Note\nLeave empty to use the labels above"}
+            />
+          </label>
+
+          <button type="button" className="button button-secondary" onClick={() => testInput.current?.click()} disabled={Boolean(busy) || !fields.length}>
+            Try it on another document
+          </button>
+          <input
+            ref={testInput}
+            type="file"
+            accept="application/pdf,image/*"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) runTest(file);
+              e.target.value = "";
+            }}
+          />
+
+          <button type="button" className="button button-primary" onClick={save} disabled={Boolean(busy)}>
+            Save template
+          </button>
+          {id !== null &&
+            (confirmDelete ? (
+              <div className="ds-inline">
+                <button type="button" className="button button-danger" onClick={remove}>
+                  Yes, delete template
+                </button>
+                <button type="button" className="button button-secondary" onClick={() => setConfirmDelete(false)}>
+                  Keep it
+                </button>
+              </div>
+            ) : (
+              <button type="button" className="button button-danger" onClick={() => setConfirmDelete(true)}>
+                Delete template
+              </button>
+            ))}
+        </div>
+      </div>
+
+      {test && (
+        <div style={{ marginTop: 20 }}>
+          <div className="section-heading">
+            <div>
+              <p className="section-kicker">Test</p>
+              <h3>{test.name}</h3>
+              <p>
+                {test.matched
+                  ? "Recognised as this template."
+                  : "Not recognised as this template - check the 'Recognised by' phrases."}
+              </p>
+            </div>
+          </div>
+          <div className="ds-split">
+            <PageView src={test.image} overlays={testOverlays} />
+            <div className="ds-list">
+              {fields.map((f) => {
+                const r = test.fields[f.key];
+                return (
+                  <div key={f.key} className="ds-item">
+                    <span className="ds-item-top">
+                      <span>{f.label}</span>
+                      <span className={`ds-chip ${r?.ok ? "ds-chip-ok" : "ds-chip-error"}`}>{r?.ok ? "OK" : "Check"}</span>
+                    </span>
+                    <span className="ds-item-meta">{r?.value || "(empty)"}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
