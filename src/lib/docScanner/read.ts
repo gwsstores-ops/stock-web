@@ -339,9 +339,12 @@ const loadImage = (file: File) =>
     img.src = url;
   });
 
-/** Shrinks a photo to a sensible size as a JPEG. */
+/** Shrinks a photo to a sensible size as a JPEG. A JPEG already small enough is kept as it is. */
 const photoToJpeg = async (file: File) => {
   const img = await loadImage(file);
+  if (file.type === "image/jpeg" && Math.max(img.naturalWidth, img.naturalHeight) <= PHOTO_MAX_SIDE) {
+    return { bytes: new Uint8Array(await file.arrayBuffer()), width: img.naturalWidth, height: img.naturalHeight };
+  }
   const ratio = Math.min(1, PHOTO_MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(img.naturalWidth * ratio);

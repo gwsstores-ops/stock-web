@@ -2,8 +2,8 @@
 
 import { useRef, useState, type DragEvent } from "react";
 import { fileDocument, type FileStage } from "@/lib/docScanner/client";
-import { photosToPdf } from "@/lib/docScanner/read";
 import type { DocTemplate } from "@/lib/docScanner/types";
+import PhonePages from "./PhonePages";
 
 type AddTabProps = {
   templates: DocTemplate[];
@@ -29,13 +29,11 @@ const stageText = (stage: FileStage) => {
 /** Upload PDFs or photos, or take photos of a document page by page on a phone. */
 export default function AddTab({ templates, onFiled, onOpen }: AddTabProps) {
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [photos, setPhotos] = useState<File[]>([]);
   const [over, setOver] = useState(false);
   const running = useRef(false);
   const jobCount = useRef(0);
   const queue = useRef<{ file: File; source: "upload" | "phone"; index: number }[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
-  const cameraInput = useRef<HTMLInputElement>(null);
 
   const update = (index: number, change: Partial<Job>) =>
     setJobs((current) => current.map((job, i) => (i === index ? { ...job, ...change } : job)));
@@ -93,13 +91,6 @@ export default function AddTab({ templates, onFiled, onOpen }: AddTabProps) {
     add([...e.dataTransfer.files], "upload");
   };
 
-  const filePhotos = async () => {
-    const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
-    const pdf = await photosToPdf(photos, `Photo ${stamp}.pdf`);
-    setPhotos([]);
-    add([pdf], "phone");
-  };
-
   const chip = (state: Job["state"]) =>
     state === "indexed" ? "ds-chip-ok" : state === "error" ? "ds-chip-error" : "ds-chip-review";
 
@@ -142,42 +133,7 @@ export default function AddTab({ templates, onFiled, onOpen }: AddTabProps) {
         </div>
       </section>
 
-      <section className="panel">
-        <div className="section-heading">
-          <div>
-            <p className="section-kicker">Phone</p>
-            <h2>Photograph a document</h2>
-            <p>Lay it flat in good light and fill the frame. Take each page in order, then file them together.</p>
-          </div>
-        </div>
-
-        <button type="button" className="button button-secondary button-block" onClick={() => cameraInput.current?.click()}>
-          {photos.length ? `Take page ${photos.length + 1}` : "Take a photo"}
-        </button>
-        <input
-          ref={cameraInput}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          hidden
-          onChange={(e) => {
-            const picked = [...(e.target.files ?? [])];
-            setPhotos((current) => [...current, ...picked]);
-            e.target.value = "";
-          }}
-        />
-
-        {photos.length > 0 && (
-          <div className="ds-inline" style={{ marginTop: 10 }}>
-            <button type="button" className="button button-primary" style={{ flex: 1 }} onClick={filePhotos}>
-              File {photos.length} page{photos.length === 1 ? "" : "s"} as one document
-            </button>
-            <button type="button" className="button button-secondary" onClick={() => setPhotos([])}>
-              Start again
-            </button>
-          </div>
-        )}
-      </section>
+      <PhonePages onFile={(pdf) => add([pdf], "phone")} />
 
       {jobs.length > 0 && (
         <section className="panel">
