@@ -11,6 +11,10 @@ export const adminOnly = async () => {
   return (await isValidAdminToken(token)) ? null : NextResponse.json({ error: "Not authorized" }, { status: 401 });
 };
 
+/** Printed page numbers sent from the browser, one per page; 0 when unknown. */
+export const pageLabels = (labels: unknown) =>
+  Array.isArray(labels) ? labels.map((n) => Math.max(0, Math.min(999, Math.round(Number(n)) || 0))) : [];
+
 /** Signed links to view a file last this long (seconds). */
 export const VIEW_LINK_SECONDS = 60 * 60;
 

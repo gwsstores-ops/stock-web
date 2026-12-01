@@ -30,6 +30,18 @@ export type TemplateField = {
   /** For dates in numbers only; day first when not set. */
   dateOrder?: DateOrder;
   required?: boolean;
+  /**
+   * The document's own number, e.g. the delivery note number. When a scanner
+   * saves one file per page, a file with the same number as the one before
+   * is joined onto it as its next page.
+   */
+  docNumber?: boolean;
+  /**
+   * The printed page number ("1/2", "Page 2 of 3"). With a document number,
+   * pages are joined wherever they come in the upload and put in order, and
+   * a page that's already filed is a duplicate.
+   */
+  pageNumber?: boolean;
   /** Where the value sits on the sample. AI templates can leave it out. */
   box?: Box;
   /**
@@ -79,6 +91,8 @@ export type DocRecord = {
   fields: Record<string, FieldResult>;
   doc_date: string | null;
   created_at: string;
+  /** Each page's printed page number, 0 when unknown. */
+  page_labels?: number[];
 };
 
 /** Suggested field names when drawing boxes on a template. */

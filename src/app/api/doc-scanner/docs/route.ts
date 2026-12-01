@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { buildSearchText, foldForSearch, pickDocDate } from "@/lib/docScanner/server";
+import { buildSearchText, foldForSearch, pageLabels, pickDocDate } from "@/lib/docScanner/server";
 import type { FieldResult, TemplateField } from "@/lib/docScanner/types";
 
 const LIST_COLUMNS =
@@ -39,14 +39,26 @@ export async function GET(req: Request) {
   const status = params.get("status");
   const hash = params.get("hash");
   const offset = Math.max(0, Number(params.get("offset")) || 0);
+  // template + field + value: documents of that type whose field reads value, to join pages onto.
+  const template = Number(params.get("template")) || 0;
+  const field = /^[a-z0-9_]+$/.test(params.get("field") ?? "") ? params.get("field")! : "";
+  const value = (params.get("value") ?? "").trim().replace(/[%_\\]/g, "");
 
   let query = supabaseAdmin().from("document").select(LIST_COLUMNS, { count: "exact" });
 
-  if (hash) query = query.eq("file_hash", hash);
+  // A file joined onto another document as a later page counts as filed too.
+  if (hash) {
+    query = /^[0-9a-f]{64}$/.test(hash)
+      ? query.or(`file_hash.eq.${hash},page_hashes.cs.{${hash}}`)
+      : query.eq("file_hash", hash);
+  }
   if (status === "indexed" || status === "review") query = query.eq("status", status);
   for (const term of q.split(/\s+/).filter(Boolean)) {
     // % and _ are wildcards to ilike; searching for them literally isn't needed.
     query = query.ilike("search_text", `%${term.replace(/[%_\\]/g, "")}%`);
+  }
+  if (template && field && value) {
+    query = query.eq("template_id", template).ilike(`fields->${field}->>value`, value);
   }
   if (customer) query = query.ilike("fields->customer->>value", `%${customer}%`);
   if (from || to) {
@@ -64,7 +76,7 @@ export async function GET(req: Request) {
   return NextResponse.json({ docs: (data as unknown as Row[]).map(flatten), total: count ?? 0, pageSize: PAGE_SIZE });
 }
 
-// POST { file_path, file_name, file_hash, file_size, source, pages, template_id, fields, status, ocr_text } -> { id }
+// POST { file_path, file_name, file_hash, file_size, source, pages, page_labels, template_id, fields, status, ocr_text } -> { id }
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
 
@@ -93,6 +105,7 @@ export async function POST(req: Request) {
       file_size: Math.max(0, Math.round(Number(body.file_size)) || 0),
       source: body.source === "phone" ? "phone" : "upload",
       pages: Number(body.pages) || 1,
+      page_labels: pageLabels(body.page_labels),
       status: body.status === "indexed" ? "indexed" : "review",
       fields,
       doc_date: pickDocDate(fields, dateKeys),

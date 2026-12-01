@@ -374,6 +374,31 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
                   <input type="checkbox" checked={Boolean(field.required)} onChange={(e) => updateField(i, { required: e.target.checked })} />
                   Must be filled in
                 </label>
+                <label className="ds-inline helper-text" style={{ margin: 0 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(field.docNumber)}
+                    onChange={(e) =>
+                      // Only one field can be the document's number.
+                      setFields((current) =>
+                        current.map((f, j) => ({ ...f, docNumber: j === i ? e.target.checked || undefined : undefined }))
+                      )
+                    }
+                  />
+                  Document number (joins pages)
+                </label>
+                <label className="ds-inline helper-text" style={{ margin: 0 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(field.pageNumber)}
+                    onChange={(e) =>
+                      setFields((current) =>
+                        current.map((f, j) => ({ ...f, pageNumber: j === i ? e.target.checked || undefined : undefined }))
+                      )
+                    }
+                  />
+                  Page number (puts pages in order)
+                </label>
                 <button
                   type="button"
                   className="button button-danger"

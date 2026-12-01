@@ -11,7 +11,7 @@ export async function GET(_req: Request, { params }: Params) {
   const db = supabaseAdmin();
   const { data, error } = await db
     .from("document")
-    .select("id, template_id, file_path, file_name, source, pages, status, fields, doc_date, created_at")
+    .select("id, template_id, file_path, file_name, source, pages, page_labels, status, fields, doc_date, created_at")
     .eq("id", id)
     .maybeSingle();
 

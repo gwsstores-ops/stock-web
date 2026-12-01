@@ -379,6 +379,21 @@ export const photosToPdf = async (photos: File[], name: string): Promise<File> =
   return new File([bytes as BlobPart], name, { type: "application/pdf" });
 };
 
+/** Puts the pages of one PDF into another, before its page at index at (0 = in front). */
+export const joinPdfs = async (into: File, extra: File, at: number, name = into.name): Promise<File> => {
+  const { PDFDocument } = await import("pdf-lib");
+  const [base, added] = await Promise.all([
+    PDFDocument.load(await into.arrayBuffer()),
+    PDFDocument.load(await extra.arrayBuffer())
+  ]);
+  const joined = await PDFDocument.create();
+  const basePages = await joined.copyPages(base, base.getPageIndices());
+  const addedPages = await joined.copyPages(added, added.getPageIndices());
+  for (const page of [...basePages.slice(0, at), ...addedPages, ...basePages.slice(at)]) joined.addPage(page);
+  const bytes = await joined.save();
+  return new File([bytes as BlobPart], name, { type: "application/pdf" });
+};
+
 /** Everything is stored as a PDF, so a single image is converted first. */
 export const toPdf = async (file: File): Promise<File> => {
   if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) return file;

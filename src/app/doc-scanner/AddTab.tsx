@@ -21,6 +21,7 @@ type Job = {
 const stageText = (stage: FileStage) => {
   if (stage === "preparing") return "Preparing…";
   if (stage === "reading") return "Opening…";
+  if (stage === "joining") return "Joining the pages…";
   if (stage === "uploading") return "Saving…";
   const of = stage.pages > 1 ? ` page ${stage.page} of ${stage.pages}` : "";
   return stage.stage === "ocr" ? `Reading${of}…` : `Checking${of}…`;
@@ -32,6 +33,8 @@ export default function AddTab({ templates, onFiled, onOpen }: AddTabProps) {
   const [over, setOver] = useState(false);
   const running = useRef(false);
   const jobCount = useRef(0);
+  // The document the last file went into, which the next file may be a page of.
+  const lastDoc = useRef<number | null>(null);
   const queue = useRef<{ file: File; source: "upload" | "phone"; index: number }[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -47,11 +50,22 @@ export default function AddTab({ templates, onFiled, onOpen }: AddTabProps) {
       const { file, source, index } = queue.current.shift()!;
       update(index, { state: "working", note: "Starting…" });
       try {
-        const outcome = await fileDocument(file, source, templates, (stage) =>
-          update(index, { note: stageText(stage) })
+        const outcome = await fileDocument(
+          file,
+          source,
+          templates,
+          (stage) => update(index, { note: stageText(stage) }),
+          lastDoc.current
         );
+        lastDoc.current = outcome.id;
         if (outcome.kind === "duplicate") {
-          update(index, { state: "duplicate", note: "Already filed", id: outcome.id });
+          update(index, { state: "duplicate", note: outcome.note ?? "Already filed", id: outcome.id });
+        } else if (outcome.kind === "joined") {
+          update(index, {
+            state: outcome.status,
+            id: outcome.id,
+            note: `Joined to ${outcome.joinedTo} as page ${outcome.page} of ${outcome.pages}`
+          });
         } else {
           update(index, {
             state: outcome.status,
@@ -66,6 +80,7 @@ export default function AddTab({ templates, onFiled, onOpen }: AddTabProps) {
         }
         onFiled();
       } catch (err) {
+        lastDoc.current = null;
         update(index, { state: "error", note: err instanceof Error ? err.message : "Failed" });
       }
     }

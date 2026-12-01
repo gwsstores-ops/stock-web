@@ -1,7 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { cleanValue, extractFields, matchTemplate } from "./extract";
-import { readDocument, sha256, toPdf, type ReadProgress, type ReadResult } from "./read";
-import type { DocTemplate, FieldResult } from "./types";
+import { downloadAsFile, joinPdfs, readDocument, sha256, toPdf, type ReadProgress, type ReadResult } from "./read";
+import type { DocRecord, DocTemplate, FieldResult } from "./types";
 
 /** Browser-side calls to the Doc Scanner API. */
 
@@ -182,16 +182,85 @@ export const allFieldsOk =(template: DocTemplate | null, fields: Record<string, 
 
 export type FileOutcome =
   | { kind: "filed"; id: number; status: "indexed" | "review"; templateName: string | null; fields: Record<string, FieldResult> }
-  | { kind: "duplicate"; id: number };
+  | { kind: "joined"; id: number; status: "indexed" | "review"; page: number; pages: number; joinedTo: string }
+  | { kind: "duplicate"; id: number; note?: string };
 
-export type FileStage = "preparing" | "reading" | "uploading" | ReadProgress;
+export type FileStage = "preparing" | "reading" | "joining" | "uploading" | ReadProgress;
 
-/** Reads, matches, uploads and records one document. */
+/** Compared ignoring spaces, case and punctuation OCR adds or drops. */
+const sameNumber = (a: string, b: string) => {
+  const plain = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return plain(a) !== "" && plain(a) === plain(b);
+};
+
+/** The page a file starts on, from its printed page number: "2/2" and "Page 2 of 3" are 2. */
+const printedPage = (template: DocTemplate | null, fields: Record<string, FieldResult>) => {
+  const field = template?.fields.find((f) => f.pageNumber);
+  const page = Number(field && fields[field.key]?.value.match(/\d+/)?.[0]);
+  return page > 0 && page < 1000 ? page : 0;
+};
+
+/** One label per page of a file: its pages counted on from the printed number, or 0 when unknown. */
+const labelsFrom = (page: number, count: number) => Array.from({ length: count }, (_, i) => (page ? page + i : 0));
+
+/** The first values, with any they're missing taken from the second. */
+const fillGaps = (first: Record<string, FieldResult>, second: Record<string, FieldResult>) => {
+  const merged = { ...first };
+  for (const [key, result] of Object.entries(second)) {
+    if (result.ok && result.value && !(merged[key]?.ok && merged[key].value)) merged[key] = result;
+  }
+  return merged;
+};
+
+type Earlier = { doc: DocRecord; url: string };
+
+const openDoc = async (id: number): Promise<Earlier | null> => {
+  const { doc, url } = await json<{ doc: DocRecord; url: string | null }>(await fetch(`/api/doc-scanner/docs/${id}`));
+  return url ? { doc, url } : null;
+};
+
+/**
+ * The document this file is a page of: the same type with the same document
+ * number. Scanners that save one file per page split a two-page delivery
+ * note into two files. With a printed page number the other pages can be
+ * anywhere; without one, only the file just before (earlierId) counts.
+ */
+const findDocOf = async (
+  file: { template: DocTemplate | null; fields: Record<string, FieldResult>; page: number },
+  earlierId: number | null | undefined
+): Promise<Earlier | null> => {
+  const { template, fields, page } = file;
+  const numberField = template?.fields.find((f) => f.docNumber);
+  const number = numberField ? fields[numberField.key]?.value : "";
+  if (!template || !numberField || !number) return null;
+
+  if (page) {
+    const params = new URLSearchParams({ template: String(template.id), field: numberField.key, value: number });
+    const { docs } = await json<{ docs: DocRecord[] }>(await fetch(`/api/doc-scanner/docs?${params}`));
+    const match = docs.find((d) => sameNumber(d.fields?.[numberField.key]?.value ?? "", number));
+    return match ? openDoc(match.id) : null;
+  }
+
+  if (!earlierId) return null;
+  const earlier = await openDoc(earlierId);
+  return earlier &&
+    earlier.doc.template_id === template.id &&
+    sameNumber(earlier.doc.fields?.[numberField.key]?.value ?? "", number)
+    ? earlier
+    : null;
+};
+
+/**
+ * Reads, matches, uploads and records one document - or, when it's another
+ * page of a document already filed, joins it into that one in page order.
+ * earlierId is the document the file before went into.
+ */
 export const fileDocument = async (
   original: File,
   source: "upload" | "phone",
   templates: DocTemplate[],
-  onStage?: (stage: FileStage) => void
+  onStage?: (stage: FileStage) => void,
+  earlierId?: number | null
 ): Promise<FileOutcome> => {
   onStage?.("preparing");
   const file = await toPdf(original);
@@ -204,6 +273,50 @@ export const fileDocument = async (
 
   onStage?.("reading");
   const { read, template, fields } = await readAndExtract(file, templates, onStage);
+  const page = printedPage(template, fields);
+  const labels = labelsFrom(page, read.pages);
+
+  const earlier = await findDocOf({ template, fields, page }, earlierId);
+  if (earlier) {
+    const { doc } = earlier;
+    const known = doc.page_labels?.length === doc.pages ? doc.page_labels : labelsFrom(0, doc.pages);
+    if (page && known.includes(page)) {
+      return { kind: "duplicate", id: doc.id, note: `Page ${page} is already in ${doc.file_name}` };
+    }
+
+    // In front of the first page numbered after it; at the end otherwise.
+    const after = page ? known.findIndex((label) => label > page) : -1;
+    const at = after === -1 ? known.length : after;
+    const name = at === 0 ? file.name : doc.file_name;
+
+    onStage?.("joining");
+    const joined = await joinPdfs(await downloadAsFile(earlier.url, doc.file_name), file, at, name);
+    // The first page's values, with any it couldn't read taken from the other.
+    const merged = at === 0 ? fillGaps(fields, doc.fields) : fillGaps(doc.fields, fields);
+    const status = allFieldsOk(template, merged) ? "indexed" : "review";
+
+    onStage?.("uploading");
+    const path = await uploadFile(joined, name, "docs");
+    await json(
+      await fetch(`/api/doc-scanner/docs/${doc.id}/pages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          file_path: path,
+          file_name: name,
+          file_size: joined.size,
+          pages: doc.pages + read.pages,
+          page_hash: hash,
+          page_labels: [...known.slice(0, at), ...labels, ...known.slice(at)],
+          fields: merged,
+          status,
+          ocr_text: read.text
+        })
+      })
+    );
+    return { kind: "joined", id: doc.id, status, page: at + 1, pages: doc.pages + read.pages, joinedTo: doc.file_name };
+  }
+
   const status = allFieldsOk(template, fields) ? "indexed" : "review";
 
   onStage?.("uploading");
@@ -220,6 +333,7 @@ export const fileDocument = async (
         file_size: file.size,
         source,
         pages: read.pages,
+        page_labels: labels,
         template_id: template?.id ?? null,
         fields,
         status,
