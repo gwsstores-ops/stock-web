@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase";
-import { cleanValue, extractFields, hasPrefix, matchTemplate } from "./extract";
+import { cleanValue, extractFields, matchTemplate } from "./extract";
 import { readDocument, sha256, toPdf, type ReadProgress, type ReadResult } from "./read";
 import type { DocTemplate, FieldResult } from "./types";
 
@@ -40,10 +40,6 @@ const ZONE_MIN_CONFIDENCE = 60;
  * surer than the whole-page one and makes sense - small print is often
  * misread on the whole page, but a close-up can clip a value that runs to
  * the edge of its box, so neither always wins.
- *
- * A close-up that includes the field's printed prefix ("SPN0030760") wins
- * however unsure OCR says it is: cleaned-up grey print reads correctly but
- * with low confidence.
  */
 const refineFields = async (
   fields: Record<string, FieldResult>,
@@ -61,19 +57,16 @@ const refineFields = async (
       .map((zone) => ({ zone, clean: cleanValue(zone.text, field) }))
       .filter(({ clean }) => clean.ok && clean.value);
 
-    // A close-up agreeing with the whole page settles it. Otherwise the
-    // cleaned-up one, which reads grey print right even when OCR rates it low.
-    const prefixed = readings.filter(({ zone }) => hasPrefix(zone.text, field.prefix));
-    if (prefixed.some(({ clean }) => clean.value === current.value)) continue;
+    // A close-up agreeing with the whole page settles it.
+    if (readings.some(({ clean }) => clean.value === current.value)) continue;
 
     const surest = [...readings].sort((a, b) => b.zone.conf - a.zone.conf)[0];
     const chosen =
-      prefixed.at(-1) ??
-      (surest &&
+      surest &&
       surest.zone.conf >= ZONE_MIN_CONFIDENCE &&
       !(current.ok && current.value && surest.zone.conf <= (current.conf ?? 0))
         ? surest
-        : null);
+        : null;
 
     if (chosen) {
       refined[field.key] = { ...current, value: chosen.clean.value, ok: true, conf: Math.round(chosen.zone.conf) };

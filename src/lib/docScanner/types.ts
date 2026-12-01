@@ -27,11 +27,6 @@ export type TemplateField = {
   key: string;
   label: string;
   kind: FieldKind;
-  /**
-   * Printed in front of the value and dropped from it, e.g. "SO". Matched
-   * allowing for OCR's usual mix-ups, so "50" and "$0" also count as "SO".
-   */
-  prefix?: string;
   /** For dates in numbers only; day first when not set. */
   dateOrder?: DateOrder;
   required?: boolean;
@@ -87,9 +82,9 @@ export type DocRecord = {
 };
 
 /** Suggested field names when drawing boxes on a template. */
-export const FIELD_PRESETS: { label: string; kind: FieldKind; prefix?: string }[] = [
+export const FIELD_PRESETS: { label: string; kind: FieldKind }[] = [
   { label: "Customer Ref (PO)", kind: "text" },
-  { label: "SO Number", kind: "number", prefix: "SO" },
+  { label: "SO Number", kind: "text" },
   { label: "Date", kind: "date" },
   { label: "Pick Note No", kind: "text" },
   { label: "Customer", kind: "text" },

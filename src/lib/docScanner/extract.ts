@@ -205,36 +205,6 @@ const fitAxis = (pairs: [number, number][]) => {
   return { scale, shift: my - scale * mx };
 };
 
-/** Letters OCR commonly reads in place of others in a printed prefix. */
-const LOOKALIKES: Record<string, string> = {
-  S: "S5$",
-  O: "O0Q",
-  I: "I1l|",
-  B: "B8",
-  Z: "Z2",
-  G: "G6"
-};
-
-const escape = (c: string) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** The prefix at the start of the value or of a word in it, e.g. "_ SPN0030760". */
-const findPrefix = (value: string, prefix: string) => {
-  const pattern = [...prefix.toUpperCase()]
-    .map((c) => `[${[...(LOOKALIKES[c] ?? c)].map(escape).join("")}]`)
-    .join("");
-  return value.match(new RegExp(`(?:^|[^A-Z0-9])${pattern}`, "i"));
-};
-
-/** Whether a reading includes the field's printed prefix - good evidence it's the real value. */
-export const hasPrefix = (value: string, prefix?: string) => Boolean(prefix && findPrefix(value, prefix));
-
-/** Drops the prefix and anything read before it, e.g. a speck: "i 500023052" -> "0023052". */
-const stripPrefix = (value: string, prefix?: string) => {
-  if (!prefix) return value;
-  const match = findPrefix(value, prefix);
-  return match ? value.slice(match.index! + match[0].length) : value;
-};
-
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 const toIsoDate = (raw: string, order: DateOrder = "dmy"): string | null => {
@@ -279,8 +249,10 @@ const toIsoDate = (raw: string, order: DateOrder = "dmy"): string | null => {
 };
 
 /** Tidies a value read off the page. ok is false when it doesn't look right. */
-export const cleanValue = (raw: string, { kind, prefix, dateOrder }: Pick<TemplateField, "kind" | "prefix" | "dateOrder">) => {
-  const text = stripPrefix(raw.replace(/\s+/g, " ").trim(), prefix)
+export const cleanValue = (raw: string, { kind, dateOrder }: Pick<TemplateField, "kind" | "dateOrder">) => {
+  const text = raw
+    .replace(/\s+/g, " ")
+    .trim()
     .replace(/^[\s|!\[\]{}()_~*:;,.'"`§]+|[\s|!\[\]{}()_~*:;,'"`§#\-—–]+$/g, "")
     // A full stop after a number is a speck or the end of a sentence.
     .replace(/(\d)\.$/, "$1")

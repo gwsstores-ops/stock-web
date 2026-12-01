@@ -34,7 +34,6 @@ const describeField = (field: TemplateField) =>
   [
     `- ${field.key}: ${field.label}`,
     field.anchor?.text ? `printed next to "${field.anchor.text}"` : null,
-    field.prefix ? `the value starts with "${field.prefix}"` : null,
     field.kind === "date"
       ? `a date${field.dateOrder === "mdy" ? " (numbers written month first, US style)" : ""}`
       : field.kind === "number"

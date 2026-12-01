@@ -131,7 +131,6 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
       key: fieldKey(preset.label),
       label: preset.label,
       kind: preset.kind,
-      prefix: "prefix" in preset ? preset.prefix : undefined,
       box,
       anchor
     };
@@ -147,7 +146,7 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
     updateField(index, {
       label,
       key: fieldKey(label),
-      ...(preset ? { kind: preset.kind, prefix: preset.prefix } : {})
+      ...(preset ? { kind: preset.kind } : {})
     });
   };
 
@@ -339,7 +338,7 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
                     <option value="date">Date</option>
                   </select>
                 </label>
-                {field.kind === "date" ? (
+                {field.kind === "date" && (
                   <label className="field" style={{ flex: 1.4 }}>
                     <span className="field-label">Written as</span>
                     <select
@@ -350,16 +349,6 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
                       <option value="dmy">Day first - 20/11/2026</option>
                       <option value="mdy">Month first (US) - 11/20/2026</option>
                     </select>
-                  </label>
-                ) : (
-                  <label className="field" style={{ width: 90 }}>
-                    <span className="field-label">Prefix</span>
-                    <input
-                      className="control"
-                      value={field.prefix ?? ""}
-                      onChange={(e) => updateField(i, { prefix: e.target.value.trim() || undefined })}
-                      placeholder="e.g. SO"
-                    />
                   </label>
                 )}
               </div>
