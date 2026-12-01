@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { adminOnly } from "@/lib/docScanner/server";
 
-// GET -> every template (there are only a handful)
+// GET -> every template (there are only a handful). Anyone can read them to scan with.
 export async function GET() {
   const { data, error } = await supabaseAdmin()
     .from("doc_template")
@@ -12,8 +13,11 @@ export async function GET() {
   return NextResponse.json({ templates: data });
 }
 
-// POST { name, keywords, fields, reader, sample_path, sample_words } -> { id }
+// POST { name, keywords, fields, reader, sample_path, sample_words } -> { id } (Admin only)
 export async function POST(req: Request) {
+  const denied = await adminOnly();
+  if (denied) return denied;
+
   const body = await req.json().catch(() => null);
   const name = String(body?.name ?? "").trim();
 

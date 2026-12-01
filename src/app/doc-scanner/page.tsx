@@ -5,11 +5,10 @@ import AppHeader from "@/components/AppHeader";
 import AddTab from "./AddTab";
 import DocList from "./DocList";
 import DocViewer from "./DocViewer";
-import TemplateEditor from "./TemplateEditor";
 import { fetchTemplates, json } from "@/lib/docScanner/client";
 import type { DocTemplate } from "@/lib/docScanner/types";
 
-type Tab = "search" | "add" | "review" | "templates";
+type Tab = "search" | "add" | "review";
 
 // Supabase's free plan storage.
 const STORAGE_LIMIT_BYTES = 1024 ** 3;
@@ -17,8 +16,7 @@ const STORAGE_LIMIT_BYTES = 1024 ** 3;
 const TABS: { id: Tab; label: string }[] = [
   { id: "search", label: "Search" },
   { id: "add", label: "Add" },
-  { id: "review", label: "Review" },
-  { id: "templates", label: "Templates" }
+  { id: "review", label: "Review" }
 ];
 
 export default function DocScannerPage() {
@@ -26,8 +24,6 @@ export default function DocScannerPage() {
   const [templates, setTemplates] = useState<DocTemplate[]>([]);
   const [query, setQuery] = useState("");
   const [openDoc, setOpenDoc] = useState<number | null>(null);
-  // undefined: no editor open, null: a new template.
-  const [editing, setEditing] = useState<number | null | undefined>(undefined);
   const [refreshKey, setRefreshKey] = useState(0);
   const [reviewCount, setReviewCount] = useState(0);
   const [usedBytes, setUsedBytes] = useState<number | null>(null);
@@ -61,14 +57,10 @@ export default function DocScannerPage() {
   const switchTab = (next: Tab) => {
     setTab(next);
     setOpenDoc(null);
-    setEditing(undefined);
   };
 
-  // The template editor gets the whole screen so the sample page is big enough to draw on.
-  const shellWidth = tab === "templates" && editing !== undefined ? "page-shell-full" : "page-shell-wide";
-
   return (
-    <main className={`page-shell ${shellWidth}`}>
+    <main className="page-shell page-shell-wide">
       <AppHeader title="Doc Scanner" />
 
       <div className="ds-tabs" role="tablist">
@@ -154,37 +146,6 @@ export default function DocScannerPage() {
             />
           </section>
         )}
-
-        {tab === "templates" &&
-          (editing !== undefined ? (
-            <TemplateEditor id={editing} onClose={() => setEditing(undefined)} onSaved={loadTemplates} />
-          ) : (
-            <section className="panel">
-              <div className="section-heading">
-                <div>
-                  <p className="section-kicker">Templates</p>
-                  <h2>Document types</h2>
-                  <p>Each type lists the values to read - from boxes drawn on a sample, or by AI.</p>
-                </div>
-              </div>
-              <div className="ds-list">
-                {templates.map((t) => (
-                  <button key={t.id} type="button" className="ds-item" onClick={() => setEditing(t.id)}>
-                    <span className="ds-item-top">{t.name}</span>
-                    <span className="ds-item-meta">{t.fields.map((f) => f.label).join(" · ")}</span>
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="button button-primary button-block"
-                style={{ marginTop: 14 }}
-                onClick={() => setEditing(null)}
-              >
-                + New template
-              </button>
-            </section>
-          ))}
       </div>
     </main>
   );

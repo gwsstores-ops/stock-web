@@ -1,6 +1,15 @@
+import { cookies } from "next/headers";
+import { NextResponse } from "next/server";
+import { ADMIN_SESSION_COOKIE, isValidAdminToken } from "@/lib/adminAuth";
 import type { FieldResult } from "./types";
 
 export const BUCKET = "documents";
+
+/** A 401 response unless the request comes from someone signed in to Admin - templates are set up there. */
+export const adminOnly = async () => {
+  const token = (await cookies()).get(ADMIN_SESSION_COOKIE)?.value;
+  return (await isValidAdminToken(token)) ? null : NextResponse.json({ error: "Not authorized" }, { status: 401 });
+};
 
 /** Signed links to view a file last this long (seconds). */
 export const VIEW_LINK_SECONDS = 60 * 60;

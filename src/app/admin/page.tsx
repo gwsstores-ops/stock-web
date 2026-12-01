@@ -53,6 +53,11 @@ const tools = [
     href: "/admin/pdf-sorter",
     label: "PDF Sorter",
     icon: "/icons/pdf-sorter.svg"
+  },
+  {
+    href: "/admin/doc-templates",
+    label: "Doc Templates",
+    icon: "/icons/doc-scanner.svg"
   }
 ];
 

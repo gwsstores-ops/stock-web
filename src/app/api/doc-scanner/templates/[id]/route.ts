@@ -1,11 +1,16 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { BUCKET, VIEW_LINK_SECONDS } from "@/lib/docScanner/server";
+import { BUCKET, VIEW_LINK_SECONDS, adminOnly } from "@/lib/docScanner/server";
 
 type Params = { params: Promise<{ id: string }> };
 
+// Everything here is for the template editor, so Admin only.
+
 // GET -> the template with its sample's words and a link to the sample image
 export async function GET(_req: Request, { params }: Params) {
+  const denied = await adminOnly();
+  if (denied) return denied;
+
   const { id } = await params;
   const db = supabaseAdmin();
   const { data, error } = await db.from("doc_template").select("*").eq("id", id).maybeSingle();
@@ -24,6 +29,9 @@ export async function GET(_req: Request, { params }: Params) {
 
 // PUT { name, keywords, fields, reader, sample_path?, sample_words? }
 export async function PUT(req: Request, { params }: Params) {
+  const denied = await adminOnly();
+  if (denied) return denied;
+
   const { id } = await params;
   const body = await req.json().catch(() => null);
   const name = String(body?.name ?? "").trim();
@@ -48,6 +56,9 @@ export async function PUT(req: Request, { params }: Params) {
 
 // DELETE - documents filed with it keep their values, they just lose the link
 export async function DELETE(_req: Request, { params }: Params) {
+  const denied = await adminOnly();
+  if (denied) return denied;
+
   const { id } = await params;
   const db = supabaseAdmin();
   const { data } = await db.from("doc_template").select("sample_path").eq("id", id).maybeSingle();
