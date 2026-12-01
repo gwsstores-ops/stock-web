@@ -31,13 +31,20 @@ export const simpleListGroups = (rows: SimpleListRow[]) =>
       }))
   })).filter(g => g.rows.length > 0);
 
-export function drawSimpleList(heading: string, rows: SimpleListRow[]): HTMLCanvasElement {
-  const groups = simpleListGroups(rows);
-  const hasMix = groups.some(g => g.rows.some(r => r.mix));
+export type SimpleListItem = { heading: string; rows: SimpleListRow[] };
+
+// One item, or a picked list of several: each item's heading is followed by its warehouse blocks.
+export function drawSimpleList(items: SimpleListItem[]): HTMLCanvasElement {
+  const sections = items.map(i => ({ heading: i.heading, groups: simpleListGroups(i.rows) }));
+  const hasMix = sections.some(s => s.groups.some(g => g.rows.some(r => r.mix)));
 
   // Same spacing as the skill's reference script, measured in one pass so the canvas fits.
-  let height = 30 + 75;
-  for (const g of groups) height += 48 + g.rows.length * 42 + 18;
+  let height = 30;
+  sections.forEach((s, i) => {
+    if (i > 0) height += 30;
+    height += 75;
+    for (const g of s.groups) height += 48 + g.rows.length * 42 + 18;
+  });
   if (hasMix) height += 55;
   height += 10;
 
@@ -51,44 +58,57 @@ export function drawSimpleList(heading: string, rows: SimpleListRow[]): HTMLCanv
   ctx.textBaseline = "top";
   ctx.fillStyle = "#000";
 
-  // Long item names shrink until they fit the width.
-  let headingSize = 40;
-  ctx.font = `bold ${headingSize}px ${FONT}`;
-  while (headingSize > 20 && ctx.measureText(heading).width > WIDTH - 80) {
-    headingSize -= 2;
-    ctx.font = `bold ${headingSize}px ${FONT}`;
-  }
-
   let y = 30;
-  ctx.fillText(heading, 40, y);
-  y += 75;
-
-  for (const g of groups) {
-    ctx.font = `bold 30px ${FONT}`;
-    ctx.textAlign = "left";
-    ctx.fillText(g.title, 40, y);
-    y += 48;
-
-    ctx.font = `30px ${FONT}`;
-    for (const r of g.rows) {
-      ctx.textAlign = "left";
-      ctx.fillText(r.location, 60, y);
-      ctx.textAlign = "right";
-      ctx.fillText(r.qty, 480, y);
-      if (r.mix) {
-        ctx.textAlign = "left";
-        ctx.fillText("*", 490, y);
-      }
-      y += 42;
-      ctx.strokeStyle = "rgb(210,210,210)";
-      ctx.lineWidth = 1;
+  sections.forEach((s, i) => {
+    // A heavier rule between items in a picked list
+    if (i > 0) {
+      ctx.strokeStyle = "#000";
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(55, y - 4.5);
-      ctx.lineTo(520, y - 4.5);
+      ctx.moveTo(40, y + 5);
+      ctx.lineTo(WIDTH - 40, y + 5);
       ctx.stroke();
+      y += 30;
     }
-    y += 18;
-  }
+
+    // Long item names shrink until they fit the width.
+    let headingSize = 40;
+    ctx.font = `bold ${headingSize}px ${FONT}`;
+    while (headingSize > 20 && ctx.measureText(s.heading).width > WIDTH - 80) {
+      headingSize -= 2;
+      ctx.font = `bold ${headingSize}px ${FONT}`;
+    }
+    ctx.textAlign = "left";
+    ctx.fillText(s.heading, 40, y);
+    y += 75;
+
+    for (const g of s.groups) {
+      ctx.font = `bold 30px ${FONT}`;
+      ctx.textAlign = "left";
+      ctx.fillText(g.title, 40, y);
+      y += 48;
+
+      ctx.font = `30px ${FONT}`;
+      for (const r of g.rows) {
+        ctx.textAlign = "left";
+        ctx.fillText(r.location, 60, y);
+        ctx.textAlign = "right";
+        ctx.fillText(r.qty, 480, y);
+        if (r.mix) {
+          ctx.textAlign = "left";
+          ctx.fillText("*", 490, y);
+        }
+        y += 42;
+        ctx.strokeStyle = "rgb(210,210,210)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(55, y - 4.5);
+        ctx.lineTo(520, y - 4.5);
+        ctx.stroke();
+      }
+      y += 18;
+    }
+  });
 
   if (hasMix) {
     ctx.textAlign = "left";

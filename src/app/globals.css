@@ -1523,3 +1523,32 @@ button.ds-item:hover {
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+
+.picked-list-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.picked-list-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #ddd;
+}
+
+.picked-list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.picked-list-items > .button-danger {
+  align-self: flex-start;
+  margin-top: 6px;
+}

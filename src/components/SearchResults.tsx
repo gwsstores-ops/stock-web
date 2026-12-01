@@ -1,9 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { areaLabel } from "@/lib/areas";
-import { drawSimpleList } from "@/lib/simpleList";
+import { drawSimpleList, type SimpleListItem } from "@/lib/simpleList";
 
 export type SearchResultRow = {
   id: number;
@@ -21,6 +21,9 @@ type SearchResultsProps = {
 };
 
 const RECENT_GWS_DAYS = 7;
+
+// Items picked for the combined simple list survive new searches and page reloads on this device
+const PICKED_KEY = "stock-web:simple-list-picked";
 
 const areas = ["GWS-IN", "GWS", "W3", "W4"];
 
@@ -91,10 +94,32 @@ export default function SearchResults({ rows }: SearchResultsProps) {
   const [mixModalRows, setMixModalRows] = useState<SearchResultRow[]>([]);
   const [mixModalLoading, setMixModalLoading] = useState(false);
   const [floorMapLocation, setFloorMapLocation] = useState<string | null>(null);
-  const [simpleList, setSimpleList] = useState<{ url: string; blob: Blob; name: string } | null>(
-    null
-  );
+  const [simpleList, setSimpleList] = useState<{
+    url: string;
+    blob: Blob;
+    name: string;
+    picked: boolean;
+  } | null>(null);
   const [simpleListMessage, setSimpleListMessage] = useState("");
+  const [picked, setPicked] = useState<SimpleListItem[]>([]);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(PICKED_KEY);
+      if (saved) setPicked(JSON.parse(saved));
+    } catch {
+      // storage blocked - list just starts empty
+    }
+  }, []);
+
+  const savePicked = (next: SimpleListItem[]) => {
+    setPicked(next);
+    try {
+      localStorage.setItem(PICKED_KEY, JSON.stringify(next));
+    } catch {
+      // storage blocked - list still works until the page is closed
+    }
+  };
 
   const openMixModal = async (palletId: string) => {
     setMixModalPalletId(palletId);
@@ -112,22 +137,58 @@ export default function SearchResults({ rows }: SearchResultsProps) {
     }
   };
 
-  const openSimpleList = () => {
-    const heading = `${filteredRows[0].item} ${filteredRows[0].size}`.trim();
-    drawSimpleList(heading, filteredRows).toBlob(blob => {
+  const showSimpleList = (items: SimpleListItem[], name: string, isPicked: boolean) => {
+    if (simpleList) URL.revokeObjectURL(simpleList.url);
+    if (items.length === 0) {
+      setSimpleList(null);
+      return;
+    }
+    drawSimpleList(items).toBlob(blob => {
       if (!blob) return;
       setSimpleListMessage("");
       setSimpleList({
         url: URL.createObjectURL(blob),
         blob,
-        name: `${heading.replace(/[^A-Za-z0-9]+/g, "_")}.png`
+        name: `${name.replace(/[^A-Za-z0-9]+/g, "_")}.png`,
+        picked: isPicked
       });
     }, "image/png");
   };
 
+  // Only the warehouse rows are kept - that's all the simple list draws
+  const currentItem = (): SimpleListItem => ({
+    heading: `${filteredRows[0].item} ${filteredRows[0].size}`.trim(),
+    rows: filteredRows
+      .filter(r => r.area === "W3" || r.area === "W4")
+      .map(({ area, location, pallet_id, qty }) => ({ area, location, pallet_id, qty }))
+  });
+
+  const openSimpleList = () => {
+    const item = currentItem();
+    showSimpleList([item], item.heading, false);
+  };
+
+  const openPickedList = () => showSimpleList(picked, "Stock_list", true);
+
   const closeSimpleList = () => {
     if (simpleList) URL.revokeObjectURL(simpleList.url);
     setSimpleList(null);
+  };
+
+  const addToList = () => {
+    const item = currentItem();
+    savePicked([...picked.filter(p => p.heading !== item.heading), item]);
+  };
+
+  const removeFromList = (heading: string) => {
+    const next = picked.filter(p => p.heading !== heading);
+    savePicked(next);
+    showSimpleList(next, "Stock_list", true);
+  };
+
+  const clearList = () => {
+    savePicked([]);
+    closeSimpleList();
   };
 
   const copySimpleList = async () => {
@@ -164,7 +225,14 @@ export default function SearchResults({ rows }: SearchResultsProps) {
     (row) => areas.includes(row.area) && (row.area !== "GWS-IN" || isRecentGwsIn(row))
   );
 
-  if (filteredRows.length === 0) return null;
+  const hasResults = filteredRows.length > 0;
+  const hasWarehouseStock = filteredRows.some(r => r.area === "W3" || r.area === "W4");
+  const currentHeading = hasResults
+    ? `${filteredRows[0].item} ${filteredRows[0].size}`.trim()
+    : "";
+  const isPicked = picked.some(p => p.heading === currentHeading);
+
+  if (!hasResults && picked.length === 0 && !simpleList) return null;
 
   const grouped = filteredRows.reduce<Record<string, SearchResultRow[]>>(
     (acc, row) => {
@@ -177,6 +245,19 @@ export default function SearchResults({ rows }: SearchResultsProps) {
 
   return (
     <>
+      {picked.length > 0 && (
+        <section className="panel panel-flat picked-list-bar">
+          <span>
+            <strong>My list:</strong> {picked.length} item{picked.length === 1 ? "" : "s"}
+          </span>
+          <button type="button" className="button button-primary" onClick={openPickedList}>
+            View list
+          </button>
+        </section>
+      )}
+
+      {hasResults && (
+      <>
       <section className="panel panel-flat product-summary">
         <div>
           <p className="section-kicker">Current selection</p>
@@ -189,10 +270,20 @@ export default function SearchResults({ rows }: SearchResultsProps) {
         </div>
         <div className="product-summary-side">
           <span className="product-size">{filteredRows[0].size}</span>
-          {filteredRows.some(r => r.area === "W3" || r.area === "W4") && (
-            <button type="button" className="button button-primary" onClick={openSimpleList}>
-              Simple list
-            </button>
+          {hasWarehouseStock && (
+            <>
+              <button type="button" className="button button-primary" onClick={openSimpleList}>
+                Simple list
+              </button>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={addToList}
+                disabled={isPicked}
+              >
+                {isPicked ? "In list ✓" : "Add to list"}
+              </button>
+            </>
           )}
         </div>
       </section>
@@ -292,6 +383,8 @@ export default function SearchResults({ rows }: SearchResultsProps) {
             </section>
           ))}
       </div>
+      </>
+      )}
 
       {floorMapLocation && (
         <div className="modal-overlay" onClick={() => setFloorMapLocation(null)}>
@@ -334,7 +427,7 @@ export default function SearchResults({ rows }: SearchResultsProps) {
           >
             <div className="modal-header">
               <div>
-                <p className="section-kicker">Simple list</p>
+                <p className="section-kicker">{simpleList.picked ? "My list" : "Simple list"}</p>
                 <h2>Warehouses only</h2>
               </div>
               <button type="button" className="modal-close" onClick={closeSimpleList}>
@@ -374,6 +467,26 @@ export default function SearchResults({ rows }: SearchResultsProps) {
               </a>
             </div>
             {simpleListMessage && <p style={{ marginTop: 10 }}>{simpleListMessage}</p>}
+
+            {simpleList.picked && (
+              <div className="picked-list-items">
+                {picked.map(p => (
+                  <div key={p.heading} className="picked-list-item">
+                    <span>{p.heading}</span>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => removeFromList(p.heading)}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+                <button type="button" className="button button-danger" onClick={clearList}>
+                  Clear list
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
