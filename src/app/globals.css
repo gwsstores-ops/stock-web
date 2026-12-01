@@ -1582,6 +1582,13 @@ button.ds-item:hover {
   gap: 16px;
 }
 
+/* A value shown, not edited: on its own line, kept whole however long. */
+.ds-value {
+  font-size: 1.05rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 @media (min-width: 860px) {
   .ds-split {
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);

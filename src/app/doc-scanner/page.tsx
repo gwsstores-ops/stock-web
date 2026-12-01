@@ -99,7 +99,13 @@ export default function DocScannerPage() {
       )}
 
       {openDoc !== null && (
-        <DocViewer id={openDoc} templates={templates} onClose={() => setOpenDoc(null)} onChanged={changed} />
+        <DocViewer
+          id={openDoc}
+          templates={templates}
+          onClose={() => setOpenDoc(null)}
+          onChanged={changed}
+          readOnly={tab === "search"}
+        />
       )}
 
       {/* Lists stay mounted under an open document so their place isn't lost. */}

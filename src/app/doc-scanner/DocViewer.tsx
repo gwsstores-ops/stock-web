@@ -16,10 +16,18 @@ type DocViewerProps = {
   onClose: () => void;
   /** Called after a save or delete, so lists can refresh. */
   onChanged: () => void;
+  /** Just shows the values, for looking documents up rather than correcting them. */
+  readOnly?: boolean;
+};
+
+/** A stored yyyy-mm-dd date as people here read it, e.g. 20/11/2026. */
+const showValue = (value: string, field: TemplateField | null) => {
+  const iso = field?.kind === "date" ? value.match(/^(\d{4})-(\d{2})-(\d{2})$/) : null;
+  return iso ? `${iso[3]}/${iso[2]}/${iso[1]}` : value;
 };
 
 /** One filed document: page 1 with its field boxes, and the values to check or correct. */
-export default function DocViewer({ id, templates, onClose, onChanged }: DocViewerProps) {
+export default function DocViewer({ id, templates, onClose, onChanged, readOnly = false }: DocViewerProps) {
   const [doc, setDoc] = useState<DocRecord | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [image, setImage] = useState<string | null>(null);
@@ -179,74 +187,89 @@ export default function DocViewer({ id, templates, onClose, onChanged }: DocView
           )}
         </div>
 
-        <div className="form-stack">
-          <label className="field">
-            <span className="field-label">Document type</span>
-            <select
-              className="control"
-              value={templateId ?? ""}
-              onChange={(e) => setTemplateId(e.target.value ? Number(e.target.value) : null)}
-            >
-              <option value="">Not recognised</option>
-              {templates.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {template && (
-            <button type="button" className="button button-secondary" onClick={reread} disabled={Boolean(busy)}>
-              Read again as {template.name}
-            </button>
-          )}
-
-          {rows.map((row) => {
-            const result = fields[row.key];
-            const bad = result && !result.ok;
-            return (
-              <label key={row.key} className="field">
-                <span className="field-label" style={bad ? { color: "#a51620" } : undefined}>
-                  {row.label}
-                  {row.field?.kind === "date" ? " (yyyy-mm-dd)" : ""}
-                  {bad ? " – check" : ""}
-                </span>
-                <input
-                  className="control"
-                  value={result?.value ?? ""}
-                  onChange={(e) => setValue(row.key, e.target.value)}
-                  autoComplete="off"
-                />
-              </label>
-            );
-          })}
-
-          {busy && <p className="helper-text">{busy}</p>}
-
-          <button type="button" className="button button-primary" onClick={() => save("indexed")} disabled={Boolean(busy) || !doc}>
-            Save
-          </button>
-          {doc?.status === "indexed" && (
-            <button type="button" className="button button-secondary" onClick={() => save("review")} disabled={Boolean(busy)}>
-              Save and send to Review
-            </button>
-          )}
-          {confirmDelete ? (
-            <div className="ds-inline">
-              <button type="button" className="button button-danger" onClick={remove} disabled={Boolean(busy)}>
-                Yes, delete it
-              </button>
-              <button type="button" className="button button-secondary" onClick={() => setConfirmDelete(false)}>
-                Keep it
-              </button>
+        {readOnly ? (
+          <div className="form-stack">
+            <div className="field">
+              <span className="field-label">Document type</span>
+              <span className="ds-value">{template?.name ?? "Not recognised"}</span>
             </div>
-          ) : (
-            <button type="button" className="button button-danger" onClick={() => setConfirmDelete(true)} disabled={Boolean(busy)}>
-              Delete document
+            {rows.map((row) => (
+              <div key={row.key} className="field">
+                <span className="field-label">{row.label}</span>
+                <span className="ds-value">{showValue(fields[row.key]?.value ?? "", row.field) || "–"}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="form-stack">
+            <label className="field">
+              <span className="field-label">Document type</span>
+              <select
+                className="control"
+                value={templateId ?? ""}
+                onChange={(e) => setTemplateId(e.target.value ? Number(e.target.value) : null)}
+              >
+                <option value="">Not recognised</option>
+                {templates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {template && (
+              <button type="button" className="button button-secondary" onClick={reread} disabled={Boolean(busy)}>
+                Read again as {template.name}
+              </button>
+            )}
+
+            {rows.map((row) => {
+              const result = fields[row.key];
+              const bad = result && !result.ok;
+              return (
+                <label key={row.key} className="field">
+                  <span className="field-label" style={bad ? { color: "#a51620" } : undefined}>
+                    {row.label}
+                    {row.field?.kind === "date" ? " (yyyy-mm-dd)" : ""}
+                    {bad ? " – check" : ""}
+                  </span>
+                  <input
+                    className="control"
+                    value={result?.value ?? ""}
+                    onChange={(e) => setValue(row.key, e.target.value)}
+                    autoComplete="off"
+                  />
+                </label>
+              );
+            })}
+
+            {busy && <p className="helper-text">{busy}</p>}
+
+            <button type="button" className="button button-primary" onClick={() => save("indexed")} disabled={Boolean(busy) || !doc}>
+              Save
             </button>
-          )}
-        </div>
+            {doc?.status === "indexed" && (
+              <button type="button" className="button button-secondary" onClick={() => save("review")} disabled={Boolean(busy)}>
+                Save and send to Review
+              </button>
+            )}
+            {confirmDelete ? (
+              <div className="ds-inline">
+                <button type="button" className="button button-danger" onClick={remove} disabled={Boolean(busy)}>
+                  Yes, delete it
+                </button>
+                <button type="button" className="button button-secondary" onClick={() => setConfirmDelete(false)}>
+                  Keep it
+                </button>
+              </div>
+            ) : (
+              <button type="button" className="button button-danger" onClick={() => setConfirmDelete(true)} disabled={Boolean(busy)}>
+                Delete document
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </section>
   );
