@@ -31,6 +31,7 @@ export default function DocScannerPage() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [reviewCount, setReviewCount] = useState(0);
   const [usedBytes, setUsedBytes] = useState<number | null>(null);
+  const [admin, setAdmin] = useState(false);
   const [error, setError] = useState("");
 
   const loadTemplates = useCallback(() => {
@@ -40,6 +41,15 @@ export default function DocScannerPage() {
   }, []);
 
   useEffect(loadTemplates, [loadTemplates]);
+
+  useEffect(() => {
+    fetch("/api/doc-scanner/admin")
+      .then((res) => json<{ admin: boolean }>(res))
+      .then((data) => setAdmin(data.admin))
+      .catch(() => {
+        // Documents stay view only.
+      });
+  }, []);
 
   useEffect(() => {
     fetch("/api/doc-scanner/docs?status=review")
@@ -105,6 +115,7 @@ export default function DocScannerPage() {
           onClose={() => setOpenDoc(null)}
           onChanged={changed}
           readOnly={tab === "search"}
+          canEdit={admin}
         />
       )}
 

@@ -18,6 +18,8 @@ type DocViewerProps = {
   onChanged: () => void;
   /** Just shows the values, for looking documents up rather than correcting them. */
   readOnly?: boolean;
+  /** Offers an Edit button on a read-only document, for Admin. */
+  canEdit?: boolean;
 };
 
 /** A stored yyyy-mm-dd date as people here read it, e.g. 20/11/2026. */
@@ -27,7 +29,14 @@ const showValue = (value: string, field: TemplateField | null) => {
 };
 
 /** One filed document: page 1 with its field boxes, and the values to check or correct. */
-export default function DocViewer({ id, templates, onClose, onChanged, readOnly = false }: DocViewerProps) {
+export default function DocViewer({
+  id,
+  templates,
+  onClose,
+  onChanged,
+  readOnly = false,
+  canEdit = false
+}: DocViewerProps) {
   const [doc, setDoc] = useState<DocRecord | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [image, setImage] = useState<string | null>(null);
@@ -36,11 +45,13 @@ export default function DocViewer({ id, templates, onClose, onChanged, readOnly 
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   useEffect(() => {
     let active = true;
     setDoc(null);
     setImage(null);
+    setEditing(false);
     setError("");
 
     (async () => {
@@ -187,7 +198,7 @@ export default function DocViewer({ id, templates, onClose, onChanged, readOnly 
           )}
         </div>
 
-        {readOnly ? (
+        {readOnly && !editing ? (
           <div className="form-stack">
             <div className="field">
               <span className="field-label">Document type</span>
@@ -199,6 +210,11 @@ export default function DocViewer({ id, templates, onClose, onChanged, readOnly 
                 <span className="ds-value">{showValue(fields[row.key]?.value ?? "", row.field) || "–"}</span>
               </div>
             ))}
+            {canEdit && (
+              <button type="button" className="button button-secondary" onClick={() => setEditing(true)} disabled={!doc}>
+                Edit
+              </button>
+            )}
           </div>
         ) : (
           <div className="form-stack">
