@@ -35,7 +35,11 @@ const describeField = (field: TemplateField) =>
     `- ${field.key}: ${field.label}`,
     field.anchor?.text ? `printed next to "${field.anchor.text}"` : null,
     field.prefix ? `the value starts with "${field.prefix}"` : null,
-    field.kind === "date" ? "a date" : field.kind === "number" ? "a number" : null,
+    field.kind === "date"
+      ? `a date${field.dateOrder === "mdy" ? " (numbers written month first, US style)" : ""}`
+      : field.kind === "number"
+        ? "a number"
+        : null,
     describePlace(field)
   ]
     .filter(Boolean)
@@ -97,7 +101,7 @@ export const readWithAi = async (image: string, template: DocTemplate): Promise<
 
   const fields: Record<string, FieldResult> = {};
   for (const field of template.fields) {
-    const { value, ok } = cleanValue(answer[field.key] ?? "", field.kind, field.prefix);
+    const { value, ok } = cleanValue(answer[field.key] ?? "", field);
     fields[field.key] = { value, box: null, ok: ok || (!field.required && value === "") };
   }
 

@@ -5,7 +5,10 @@ import PageView, { type Overlay } from "./PageView";
 import { extractWith, json } from "@/lib/docScanner/client";
 import { cleanValue } from "@/lib/docScanner/extract";
 import { downloadAsFile, renderFirstPage } from "@/lib/docScanner/read";
-import type { DocRecord, DocTemplate, FieldResult } from "@/lib/docScanner/types";
+import type { DocRecord, DocTemplate, FieldResult, TemplateField } from "@/lib/docScanner/types";
+
+/** Dates typed in here are day first, as people in Ireland write them, whatever order the document uses. */
+const typed = (field: TemplateField): TemplateField => ({ ...field, dateOrder: "dmy" });
 
 type DocViewerProps = {
   id: number;
@@ -76,7 +79,7 @@ export default function DocViewer({ id, templates, onClose, onChanged }: DocView
 
   const setValue = (key: string, value: string) => {
     const field = template?.fields.find((f) => f.key === key);
-    const ok = field ? cleanValue(value, field.kind, field.prefix).ok || (!field.required && value === "") : true;
+    const ok = field ? cleanValue(value, typed(field)).ok || (!field.required && value === "") : true;
     setFields((current) => ({ ...current, [key]: { box: current[key]?.box ?? null, value, ok } }));
   };
 
@@ -103,7 +106,7 @@ export default function DocViewer({ id, templates, onClose, onChanged }: DocView
       Object.entries(fields).map(([key, result]) => {
         const field = template?.fields.find((f) => f.key === key);
         if (!field || field.kind === "text" || !result.value) return [key, result];
-        const clean = cleanValue(result.value, field.kind, field.prefix);
+        const clean = cleanValue(result.value, typed(field));
         return [key, clean.ok ? { ...result, value: clean.value } : result];
       })
     );

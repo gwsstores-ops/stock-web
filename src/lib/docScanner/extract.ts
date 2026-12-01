@@ -1,4 +1,4 @@
-import type { Box, DocTemplate, FieldKind, FieldResult, OcrWord, TemplateField } from "./types";
+import type { Box, DateOrder, DocTemplate, FieldResult, OcrWord, TemplateField } from "./types";
 
 /**
  * Pulls a template's fields out of the words read from page 1.
@@ -237,7 +237,7 @@ const stripPrefix = (value: string, prefix?: string) => {
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
-const toIsoDate = (raw: string): string | null => {
+const toIsoDate = (raw: string, order: DateOrder = "dmy"): string | null => {
   const text = raw.trim();
   const pad = (n: number) => String(n).padStart(2, "0");
   const year = (y: string) => (y.length === 2 ? 2000 + Number(y) : Number(y));
@@ -246,26 +246,40 @@ const toIsoDate = (raw: string): string | null => {
       ? `${y}-${pad(m)}-${pad(d)}`
       : null;
 
-  // 20 Nov 2026, 20-Nov-26
-  const named = text.match(/(\d{1,2})[\s\-./]*([a-z]{3})[a-z]*[\s\-./,]*(\d{2,4})/i);
+  // 20 Nov 2026, 20-Nov-26, 20th November 2026
+  const named = text.match(/(\d{1,2})(?:st|nd|rd|th)?[\s\-./]*([a-z]{3})[a-z]*[\s\-./,]*(\d{2,4})/i);
   if (named) {
     const month = MONTHS.findIndex((m) => similarity(m, named[2].toLowerCase()) >= 0.66) + 1;
     if (month) return valid(year(named[3]), month, Number(named[1]));
+  }
+
+  // Nov 20, 2026 - the month spelt right, since any word could come before a number
+  const monthFirst = text.match(/([a-z]{3})[a-z]*\.?[\s\-./]*(\d{1,2})(?:st|nd|rd|th)?[\s\-./,]+(\d{2,4})/i);
+  if (monthFirst) {
+    const month = MONTHS.indexOf(monthFirst[1].toLowerCase()) + 1;
+    if (month) return valid(year(monthFirst[3]), month, Number(monthFirst[2]));
   }
 
   // 2026-11-20
   const iso = text.match(/(\d{4})[\-./](\d{1,2})[\-./](\d{1,2})/);
   if (iso) return valid(Number(iso[1]), Number(iso[2]), Number(iso[3]));
 
-  // 20/11/26 - day first, as written in Ireland
-  const dmy = text.match(/(\d{1,2})[\-./\s]+(\d{1,2})[\-./\s]+(\d{2,4})/);
-  if (dmy) return valid(year(dmy[3]), Number(dmy[2]), Number(dmy[1]));
+  // 20/11/26 or 11/20/26 - whichever the template says, unless the numbers
+  // can only be the other way round (no month 20).
+  const numbers = text.match(/(\d{1,2})[\-./\s]+(\d{1,2})[\-./\s]+(\d{2,4})/);
+  if (numbers) {
+    const [first, second] = [Number(numbers[1]), Number(numbers[2])];
+    const monthIsFirst = order === "mdy" ? first <= 12 || second > 12 : second > 12 && first <= 12;
+    return monthIsFirst
+      ? valid(year(numbers[3]), first, second)
+      : valid(year(numbers[3]), second, first);
+  }
 
   return null;
 };
 
 /** Tidies a value read off the page. ok is false when it doesn't look right. */
-export const cleanValue = (raw: string, kind: FieldKind, prefix?: string) => {
+export const cleanValue = (raw: string, { kind, prefix, dateOrder }: Pick<TemplateField, "kind" | "prefix" | "dateOrder">) => {
   const text = stripPrefix(raw.replace(/\s+/g, " ").trim(), prefix)
     .replace(/^[\s|!\[\]{}()_~*:;,.'"`§]+|[\s|!\[\]{}()_~*:;,'"`§\-—–]+$/g, "")
     // A full stop after a number is a speck or the end of a sentence.
@@ -280,7 +294,7 @@ export const cleanValue = (raw: string, kind: FieldKind, prefix?: string) => {
   }
 
   if (kind === "date") {
-    const iso = toIsoDate(text);
+    const iso = toIsoDate(text, dateOrder);
     return { value: iso ?? text, ok: iso !== null };
   }
 
@@ -331,7 +345,7 @@ export const extractFields = (
     const raw = toLines(inside)
       .map((line) => line.map((w) => w.text).join(" "))
       .join(" ");
-    const { value, ok } = cleanValue(raw, field.kind, field.prefix);
+    const { value, ok } = cleanValue(raw, field);
 
     results[field.key] = {
       value,

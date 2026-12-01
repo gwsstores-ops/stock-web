@@ -58,7 +58,7 @@ const refineFields = async (
 
     // As scanned, then cleaned up.
     const readings = (await readZone(current.box))
-      .map((zone) => ({ zone, clean: cleanValue(zone.text, field.kind, field.prefix) }))
+      .map((zone) => ({ zone, clean: cleanValue(zone.text, field) }))
       .filter(({ clean }) => clean.ok && clean.value);
 
     // A close-up agreeing with the whole page settles it. Otherwise the

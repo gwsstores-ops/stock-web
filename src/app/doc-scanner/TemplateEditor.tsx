@@ -9,6 +9,7 @@ import {
   FIELD_PRESETS,
   fieldKey,
   type Box,
+  type DateOrder,
   type DocTemplate,
   type FieldKind,
   type FieldResult,
@@ -338,15 +339,29 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
                     <option value="date">Date</option>
                   </select>
                 </label>
-                <label className="field" style={{ width: 90 }}>
-                  <span className="field-label">Prefix</span>
-                  <input
-                    className="control"
-                    value={field.prefix ?? ""}
-                    onChange={(e) => updateField(i, { prefix: e.target.value.trim() || undefined })}
-                    placeholder="e.g. SO"
-                  />
-                </label>
+                {field.kind === "date" ? (
+                  <label className="field" style={{ flex: 1.4 }}>
+                    <span className="field-label">Written as</span>
+                    <select
+                      className="control"
+                      value={field.dateOrder ?? "dmy"}
+                      onChange={(e) => updateField(i, { dateOrder: e.target.value as DateOrder })}
+                    >
+                      <option value="dmy">Day first - 20/11/2026</option>
+                      <option value="mdy">Month first (US) - 11/20/2026</option>
+                    </select>
+                  </label>
+                ) : (
+                  <label className="field" style={{ width: 90 }}>
+                    <span className="field-label">Prefix</span>
+                    <input
+                      className="control"
+                      value={field.prefix ?? ""}
+                      onChange={(e) => updateField(i, { prefix: e.target.value.trim() || undefined })}
+                      placeholder="e.g. SO"
+                    />
+                  </label>
+                )}
               </div>
               <label className="field">
                 <span className="field-label">Printed label beside it</span>

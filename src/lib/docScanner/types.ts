@@ -16,6 +16,13 @@ export type OcrWord = {
  */
 export type FieldKind = "text" | "number" | "date";
 
+/**
+ * Which comes first in a date written all in numbers: day (20/11/2026, as in
+ * Ireland) or month (11/20/2026, as in the US). Dates with the month in words
+ * are read either way.
+ */
+export type DateOrder = "dmy" | "mdy";
+
 export type TemplateField = {
   key: string;
   label: string;
@@ -25,6 +32,8 @@ export type TemplateField = {
    * allowing for OCR's usual mix-ups, so "50" and "$0" also count as "SO".
    */
   prefix?: string;
+  /** For dates in numbers only; day first when not set. */
+  dateOrder?: DateOrder;
   required?: boolean;
   /** Where the value sits on the sample. AI templates can leave it out. */
   box?: Box;
