@@ -141,6 +141,10 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
   const updateField = (index: number, change: Partial<TemplateField>) =>
     setFields((current) => current.map((f, i) => (i === index ? { ...f, ...change } : f)));
 
+  /** The one field that's the document's number or page number; "" for none. */
+  const markField = (flag: "docNumber" | "pageNumber", key: string) =>
+    setFields((current) => current.map((f) => ({ ...f, [flag]: f.key === key || undefined })));
+
   const setLabel = (index: number, label: string) => {
     const preset = FIELD_PRESETS.find((p) => p.label === label);
     updateField(index, {
@@ -374,31 +378,6 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
                   <input type="checkbox" checked={Boolean(field.required)} onChange={(e) => updateField(i, { required: e.target.checked })} />
                   Must be filled in
                 </label>
-                <label className="ds-inline helper-text" style={{ margin: 0 }}>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(field.docNumber)}
-                    onChange={(e) =>
-                      // Only one field can be the document's number.
-                      setFields((current) =>
-                        current.map((f, j) => ({ ...f, docNumber: j === i ? e.target.checked || undefined : undefined }))
-                      )
-                    }
-                  />
-                  Document number (joins pages)
-                </label>
-                <label className="ds-inline helper-text" style={{ margin: 0 }}>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(field.pageNumber)}
-                    onChange={(e) =>
-                      setFields((current) =>
-                        current.map((f, j) => ({ ...f, pageNumber: j === i ? e.target.checked || undefined : undefined }))
-                      )
-                    }
-                  />
-                  Page number (puts pages in order)
-                </label>
                 <button
                   type="button"
                   className="button button-danger"
@@ -424,6 +403,38 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
             ))}
           </datalist>
 
+          {fields.length > 0 && (
+            <>
+              <div className="ds-inline">
+                <label className="field" style={{ flex: 1 }}>
+                  <span className="field-label">Document number</span>
+                  <select className="control" value={fields.find((f) => f.docNumber)?.key ?? ""} onChange={(e) => markField("docNumber", e.target.value)}>
+                    <option value="">None</option>
+                    {fields.map((f) => (
+                      <option key={f.key} value={f.key}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field" style={{ flex: 1 }}>
+                  <span className="field-label">Page number</span>
+                  <select className="control" value={fields.find((f) => f.pageNumber)?.key ?? ""} onChange={(e) => markField("pageNumber", e.target.value)}>
+                    <option value="">None</option>
+                    {fields.map((f) => (
+                      <option key={f.key} value={f.key}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <p className="helper-text" style={{ margin: 0 }}>
+                For scanners that save each page as its own file: pages with the same document number are joined into
+                one document, in page number order.
+              </p>
+            </>
+          )}
 
           <label className="field">
             <span className="field-label">Recognised by (one phrase per line)</span>
