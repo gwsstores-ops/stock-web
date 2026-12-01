@@ -1434,6 +1434,27 @@ button.ds-item:hover {
   pointer-events: none;
 }
 
+.ds-filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.ds-filters-wide {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 860px) {
+  .ds-filters {
+    grid-template-columns: 1fr 1fr 2fr;
+  }
+
+  .ds-filters-wide {
+    grid-column: auto;
+  }
+}
+
 .ds-thumbs {
   display: flex;
   gap: 8px;

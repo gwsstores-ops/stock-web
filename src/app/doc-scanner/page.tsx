@@ -23,6 +23,10 @@ export default function DocScannerPage() {
   const [tab, setTab] = useState<Tab>("search");
   const [templates, setTemplates] = useState<DocTemplate[]>([]);
   const [query, setQuery] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [customer, setCustomer] = useState("");
+  const [customers, setCustomers] = useState<string[]>([]);
   const [openDoc, setOpenDoc] = useState<number | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [reviewCount, setReviewCount] = useState(0);
@@ -44,6 +48,12 @@ export default function DocScannerPage() {
       .catch(() => {
         // Only the badge is missing.
       });
+    fetch("/api/doc-scanner/customers")
+      .then((res) => json<{ customers: string[] }>(res))
+      .then((data) => setCustomers(data.customers))
+      .catch(() => {
+        // Only the suggestions are missing.
+      });
     fetch("/api/doc-scanner/usage")
       .then((res) => json<{ bytes: number }>(res))
       .then((data) => setUsedBytes(data.bytes))
@@ -53,6 +63,9 @@ export default function DocScannerPage() {
   }, [refreshKey]);
 
   const changed = () => setRefreshKey((k) => k + 1);
+
+  // Nothing is listed until there's something to look for.
+  const searching = Boolean(query.trim() || from || to || customer.trim());
 
   const switchTab = (next: Tab) => {
     setTab(next);
@@ -104,15 +117,64 @@ export default function DocScannerPage() {
                 autoComplete="off"
               />
             </label>
-            <div style={{ marginTop: 14 }}>
-              <DocList
-                query={query}
-                templates={templates}
-                refreshKey={refreshKey}
-                onOpen={setOpenDoc}
-                emptyText={query ? "Nothing found." : "No documents yet - add some on the Add tab."}
-              />
+            <div className="ds-filters">
+              <label className="field">
+                <span className="field-label">From</span>
+                <input className="control" type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
+              </label>
+              <label className="field">
+                <span className="field-label">To</span>
+                <input className="control" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
+              </label>
+              <label className="field ds-filters-wide">
+                <span className="field-label">Customer</span>
+                <input
+                  className="control"
+                  type="search"
+                  list="ds-customers"
+                  value={customer}
+                  onChange={(e) => setCustomer(e.target.value)}
+                  placeholder="Start typing a customer"
+                  autoComplete="off"
+                />
+              </label>
+              <datalist id="ds-customers">
+                {customers.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
             </div>
+            {searching ? (
+              <div style={{ marginTop: 14 }}>
+                <DocList
+                  query={query}
+                  from={from}
+                  to={to}
+                  customer={customer}
+                  templates={templates}
+                  refreshKey={refreshKey}
+                  onOpen={setOpenDoc}
+                  emptyText="Nothing found."
+                />
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  style={{ marginTop: 12 }}
+                  onClick={() => {
+                    setQuery("");
+                    setFrom("");
+                    setTo("");
+                    setCustomer("");
+                  }}
+                >
+                  Clear search
+                </button>
+              </div>
+            ) : (
+              <p className="helper-text" style={{ marginTop: 14 }}>
+                Search, or pick dates or a customer, to see documents.
+              </p>
+            )}
           </section>
         )}
 

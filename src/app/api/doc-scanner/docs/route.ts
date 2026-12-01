@@ -16,11 +16,26 @@ const flatten = (row: Row) => {
   return { ...rest, template_name: template?.name ?? null };
 };
 
-// GET ?q=22928 tubs&status=review&hash=...&offset=0
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The day after a yyyy-mm-dd date, for "scanned before the end of that day". */
+const dayAfter = (iso: string) => {
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+};
+
+// GET ?q=22928 tubs&from=2026-11-01&to=2026-11-30&customer=kelliher&status=review&hash=...&offset=0
 // Every word of q must appear somewhere in the document's fields or text.
+// The dates are the document's own date, or the day it was scanned when it has none.
+// customer is part of the value read into a "Customer" field.
 export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
   const q = foldForSearch(params.get("q")?.trim() ?? "");
+  const from = ISO_DATE.test(params.get("from") ?? "") ? params.get("from")! : "";
+  const to = ISO_DATE.test(params.get("to") ?? "") ? params.get("to")! : "";
+  // Characters that mean something to the filter syntax aren't needed in a name.
+  const customer = (params.get("customer") ?? "").trim().replace(/[%_\\,()]/g, "");
   const status = params.get("status");
   const hash = params.get("hash");
   const offset = Math.max(0, Number(params.get("offset")) || 0);
@@ -32,6 +47,12 @@ export async function GET(req: Request) {
   for (const term of q.split(/\s+/).filter(Boolean)) {
     // % and _ are wildcards to ilike; searching for them literally isn't needed.
     query = query.ilike("search_text", `%${term.replace(/[%_\\]/g, "")}%`);
+  }
+  if (customer) query = query.ilike("fields->customer->>value", `%${customer}%`);
+  if (from || to) {
+    const dated = [from && `doc_date.gte.${from}`, to && `doc_date.lte.${to}`].filter(Boolean);
+    const scanned = [from && `created_at.gte.${from}`, to && `created_at.lt.${dayAfter(to)}`].filter(Boolean);
+    query = query.or(`and(${dated.join(",")}),and(doc_date.is.null,${scanned.join(",")})`);
   }
 
   const { data, error, count } = await query

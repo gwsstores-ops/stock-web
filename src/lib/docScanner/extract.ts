@@ -281,7 +281,7 @@ const toIsoDate = (raw: string, order: DateOrder = "dmy"): string | null => {
 /** Tidies a value read off the page. ok is false when it doesn't look right. */
 export const cleanValue = (raw: string, { kind, prefix, dateOrder }: Pick<TemplateField, "kind" | "prefix" | "dateOrder">) => {
   const text = stripPrefix(raw.replace(/\s+/g, " ").trim(), prefix)
-    .replace(/^[\s|!\[\]{}()_~*:;,.'"`§]+|[\s|!\[\]{}()_~*:;,'"`§\-—–]+$/g, "")
+    .replace(/^[\s|!\[\]{}()_~*:;,.'"`§]+|[\s|!\[\]{}()_~*:;,'"`§#\-—–]+$/g, "")
     // A full stop after a number is a speck or the end of a sentence.
     .replace(/(\d)\.$/, "$1")
     .trim();

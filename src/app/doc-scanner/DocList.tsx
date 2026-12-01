@@ -6,6 +6,10 @@ import type { DocRecord, DocTemplate } from "@/lib/docScanner/types";
 
 type DocListProps = {
   query?: string;
+  /** yyyy-mm-dd, either end optional. */
+  from?: string;
+  to?: string;
+  customer?: string;
   status?: "review";
   templates: DocTemplate[];
   /** Bumped by the page to reload after a change. */
@@ -17,7 +21,17 @@ type DocListProps = {
 const formatDate = (iso: string | null) =>
   iso ? new Date(`${iso}T00:00:00`).toLocaleDateString("en-IE", { day: "numeric", month: "short", year: "numeric" }) : "";
 
-export default function DocList({ query = "", status, templates, refreshKey, onOpen, emptyText }: DocListProps) {
+export default function DocList({
+  query = "",
+  from = "",
+  to = "",
+  customer = "",
+  status,
+  templates,
+  refreshKey,
+  onOpen,
+  emptyText
+}: DocListProps) {
   const [docs, setDocs] = useState<DocRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -27,10 +41,13 @@ export default function DocList({ query = "", status, templates, refreshKey, onO
     async (offset: number) => {
       const params = new URLSearchParams({ offset: String(offset) });
       if (query.trim()) params.set("q", query.trim());
+      if (from) params.set("from", from);
+      if (to) params.set("to", to);
+      if (customer.trim()) params.set("customer", customer.trim());
       if (status) params.set("status", status);
       return json<{ docs: DocRecord[]; total: number }>(await fetch(`/api/doc-scanner/docs?${params}`));
     },
-    [query, status]
+    [query, from, to, customer, status]
   );
 
   useEffect(() => {
