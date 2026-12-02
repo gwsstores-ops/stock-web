@@ -26,6 +26,15 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "review", label: "Review" }
 ];
 
+// Certs are found by these fields alone, each suggesting the values already read.
+const CERT_FILTERS = [
+  { key: "heat_number", label: "Heat Number" },
+  { key: "size", label: "Size" },
+  { key: "finish", label: "Finish" }
+];
+
+const NO_CERT_FILTERS: Record<string, string> = Object.fromEntries(CERT_FILTERS.map((f) => [f.key, ""]));
+
 // The mode lives in the URL hash so the phone's back button returns to the three buttons.
 const readMode = (): Mode | null => {
   const hash = window.location.hash.slice(1);
@@ -41,6 +50,8 @@ export default function DocScannerPage() {
   const [to, setTo] = useState("");
   const [customer, setCustomer] = useState("");
   const [customers, setCustomers] = useState<string[]>([]);
+  const [certFilters, setCertFilters] = useState(NO_CERT_FILTERS);
+  const [certValues, setCertValues] = useState<Record<string, string[]>>({});
   const [openDoc, setOpenDoc] = useState<number | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [reviewCount, setReviewCount] = useState(0);
@@ -87,6 +98,18 @@ export default function DocScannerPage() {
   }, [refreshKey]);
 
   useEffect(() => {
+    if (mode !== "certs") return;
+    for (const { key } of CERT_FILTERS) {
+      fetch(`/api/doc-scanner/values?field=${key}`)
+        .then((res) => json<{ values: string[] }>(res))
+        .then((data) => setCertValues((prev) => ({ ...prev, [key]: data.values })))
+        .catch(() => {
+          // Only the suggestions are missing.
+        });
+    }
+  }, [mode, refreshKey]);
+
+  useEffect(() => {
     const sync = () => {
       setMode(readMode());
       setOpenDoc(null);
@@ -101,6 +124,7 @@ export default function DocScannerPage() {
     setFrom("");
     setTo("");
     setCustomer("");
+    setCertFilters(NO_CERT_FILTERS);
     setTab("add");
     window.history.pushState(null, "", `#${next}`);
     setMode(next);
@@ -114,6 +138,7 @@ export default function DocScannerPage() {
 
   // Nothing is listed until there's something to look for.
   const searching = Boolean(query.trim() || from || to || customer.trim());
+  const certSearching = Boolean(query.trim()) || Object.values(certFilters).some((v) => v.trim());
 
   const switchTab = (next: Tab) => {
     setTab(next);
@@ -181,7 +206,71 @@ export default function DocScannerPage() {
 
       {/* Lists stay mounted under an open document so their place isn't lost. */}
       <div hidden={openDoc !== null}>
-        {(mode === "certs" || mode === "sales") && (
+        {mode === "certs" && (
+          <section className="panel">
+            <label className="field">
+              <span className="field-label">Search</span>
+              <input
+                className="control"
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Anything printed on the cert…"
+                autoComplete="off"
+              />
+            </label>
+            <div className="ds-filters">
+              {CERT_FILTERS.map((f) => (
+                <label key={f.key} className="field">
+                  <span className="field-label">{f.label}</span>
+                  <input
+                    className="control"
+                    type="search"
+                    list={`ds-cert-${f.key}`}
+                    value={certFilters[f.key]}
+                    onChange={(e) => setCertFilters((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                    placeholder={`Start typing a ${f.label.toLowerCase()}`}
+                    autoComplete="off"
+                  />
+                  <datalist id={`ds-cert-${f.key}`}>
+                    {(certValues[f.key] ?? []).map((v) => (
+                      <option key={v} value={v} />
+                    ))}
+                  </datalist>
+                </label>
+              ))}
+            </div>
+            {certSearching ? (
+              <div style={{ marginTop: 14 }}>
+                <DocList
+                  query={query}
+                  fieldFilters={certFilters}
+                  templates={templates}
+                  refreshKey={refreshKey}
+                  onOpen={setOpenDoc}
+                  emptyText="Nothing found."
+                />
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  style={{ marginTop: 12 }}
+                  onClick={() => {
+                    setQuery("");
+                    setCertFilters(NO_CERT_FILTERS);
+                  }}
+                >
+                  Clear search
+                </button>
+              </div>
+            ) : (
+              <p className="helper-text" style={{ marginTop: 14 }}>
+                Search, or pick a heat number, size or finish, to see certs.
+              </p>
+            )}
+          </section>
+        )}
+
+        {mode === "sales" && (
           <section className="panel">
             <label className="field">
               <span className="field-label">Search</span>

@@ -29,6 +29,7 @@ const dayAfter = (iso: string) => {
 // Every word of q must appear somewhere in the document's fields or text.
 // The dates are the document's own date, or the day it was scanned when it has none.
 // customer is part of the value read into a "Customer" field.
+// f_<field>=value: part of the value read into that field, e.g. f_heat_number=A123.
 export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
   const q = foldForSearch(params.get("q")?.trim() ?? "");
@@ -61,6 +62,11 @@ export async function GET(req: Request) {
     query = query.eq("template_id", template).ilike(`fields->${field}->>value`, value);
   }
   if (customer) query = query.ilike("fields->customer->>value", `%${customer}%`);
+  for (const [name, raw] of params) {
+    const key = name.match(/^f_([a-z0-9_]+)$/)?.[1];
+    const part = raw.trim().replace(/[%_\\,()]/g, "");
+    if (key && part) query = query.ilike(`fields->${key}->>value`, `%${part}%`);
+  }
   if (from || to) {
     const dated = [from && `doc_date.gte.${from}`, to && `doc_date.lte.${to}`].filter(Boolean);
     const scanned = [from && `created_at.gte.${from}`, to && `created_at.lt.${dayAfter(to)}`].filter(Boolean);

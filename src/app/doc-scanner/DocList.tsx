@@ -10,6 +10,8 @@ type DocListProps = {
   from?: string;
   to?: string;
   customer?: string;
+  /** Field key -> part of the value read into it. */
+  fieldFilters?: Record<string, string>;
   status?: "review";
   templates: DocTemplate[];
   /** Bumped by the page to reload after a change. */
@@ -26,6 +28,7 @@ export default function DocList({
   from = "",
   to = "",
   customer = "",
+  fieldFilters,
   status,
   templates,
   refreshKey,
@@ -44,10 +47,13 @@ export default function DocList({
       if (from) params.set("from", from);
       if (to) params.set("to", to);
       if (customer.trim()) params.set("customer", customer.trim());
+      for (const [key, value] of Object.entries(fieldFilters ?? {})) {
+        if (value.trim()) params.set(`f_${key}`, value.trim());
+      }
       if (status) params.set("status", status);
       return json<{ docs: DocRecord[]; total: number }>(await fetch(`/api/doc-scanner/docs?${params}`));
     },
-    [query, from, to, customer, status]
+    [query, from, to, customer, fieldFilters, status]
   );
 
   useEffect(() => {

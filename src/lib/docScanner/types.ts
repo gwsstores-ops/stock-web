@@ -105,7 +105,11 @@ export const FIELD_PRESETS: { label: string; kind: FieldKind }[] = [
   { label: "Customer No", kind: "text" },
   { label: "SO Entered By", kind: "text" },
   { label: "Shipped By", kind: "text" },
-  { label: "Delivery Agent", kind: "text" }
+  { label: "Delivery Agent", kind: "text" },
+  // Certs search by these three.
+  { label: "Heat Number", kind: "text" },
+  { label: "Size", kind: "text" },
+  { label: "Finish", kind: "text" }
 ];
 
 export const fieldKey = (label: string) =>
