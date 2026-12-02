@@ -40,6 +40,9 @@ const items = [
 export default function BottomNav() {
   const pathname = usePathname();
 
+  // Doc Scanner has its own Add / Certs / Sales buttons.
+  if (pathname.startsWith("/doc-scanner")) return null;
+
   return (
     <nav className="bottom-nav" aria-label="Main navigation">
       <div className="bottom-nav-inner">
