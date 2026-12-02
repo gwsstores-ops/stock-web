@@ -5,6 +5,8 @@ import { json } from "@/lib/docScanner/client";
 import type { DocRecord, DocTemplate } from "@/lib/docScanner/types";
 
 type DocListProps = {
+  /** Only documents filed under a CERT... or SALES... template, plus unrecognised ones. */
+  kind?: "certs" | "sales";
   query?: string;
   /** yyyy-mm-dd, either end optional. */
   from?: string;
@@ -24,6 +26,7 @@ const formatDate = (iso: string | null) =>
   iso ? new Date(`${iso}T00:00:00`).toLocaleDateString("en-IE", { day: "numeric", month: "short", year: "numeric" }) : "";
 
 export default function DocList({
+  kind,
   query = "",
   from = "",
   to = "",
@@ -51,9 +54,10 @@ export default function DocList({
         if (value.trim()) params.set(`f_${key}`, value.trim());
       }
       if (status) params.set("status", status);
+      if (kind) params.set("kind", kind);
       return json<{ docs: DocRecord[]; total: number }>(await fetch(`/api/doc-scanner/docs?${params}`));
     },
-    [query, from, to, customer, fieldFilters, status]
+    [kind, query, from, to, customer, fieldFilters, status]
   );
 
   useEffect(() => {

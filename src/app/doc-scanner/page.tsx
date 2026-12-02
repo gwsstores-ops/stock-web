@@ -14,7 +14,8 @@ type Tab = "add" | "review";
 // Supabase's free plan storage.
 const STORAGE_LIMIT_BYTES = 1024 ** 3;
 
-// Certs and Sales are the same search for now.
+// Certs lists documents filed under a template named CERT..., Sales under SALES...;
+// documents no template recognised show in both.
 const MODES: { id: Mode; label: string }[] = [
   { id: "add", label: "Add" },
   { id: "certs", label: "Certs" },
@@ -27,11 +28,19 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 // Certs are found by these fields alone, each suggesting the values already read.
+// Heat numbers are too many to list, so they're only suggested once typing starts.
 const CERT_FILTERS = [
-  { key: "heat_number", label: "Heat Number" },
-  { key: "size", label: "Size" },
-  { key: "finish", label: "Finish" }
+  { key: "heat_number", label: "Heat Number", typeAhead: true },
+  { key: "size", label: "Size", typeAhead: false },
+  { key: "finish", label: "Finish", typeAhead: false }
 ];
+
+/** The values to suggest for what's typed so far. */
+const suggestions = (values: string[], typed: string, typeAhead: boolean) => {
+  if (!typeAhead) return values;
+  const part = typed.trim().toLowerCase();
+  return part ? values.filter((v) => v.toLowerCase().includes(part)) : [];
+};
 
 const NO_CERT_FILTERS: Record<string, string> = Object.fromEntries(CERT_FILTERS.map((f) => [f.key, ""]));
 
@@ -224,7 +233,7 @@ export default function DocScannerPage() {
                 <label key={f.key} className="field">
                   <span className="field-label">{f.label}</span>
                   <input
-                    className="control"
+                    className={f.typeAhead ? "control ds-type-ahead" : "control"}
                     type="search"
                     list={`ds-cert-${f.key}`}
                     value={certFilters[f.key]}
@@ -233,7 +242,7 @@ export default function DocScannerPage() {
                     autoComplete="off"
                   />
                   <datalist id={`ds-cert-${f.key}`}>
-                    {(certValues[f.key] ?? []).map((v) => (
+                    {suggestions(certValues[f.key] ?? [], certFilters[f.key], f.typeAhead).map((v) => (
                       <option key={v} value={v} />
                     ))}
                   </datalist>
@@ -243,6 +252,7 @@ export default function DocScannerPage() {
             {certSearching ? (
               <div style={{ marginTop: 14 }}>
                 <DocList
+                  kind="certs"
                   query={query}
                   fieldFilters={certFilters}
                   templates={templates}
@@ -313,6 +323,7 @@ export default function DocScannerPage() {
             {searching ? (
               <div style={{ marginTop: 14 }}>
                 <DocList
+                  kind="sales"
                   query={query}
                   from={from}
                   to={to}

@@ -1484,6 +1484,11 @@ button.ds-item:hover {
   grid-column: 1 / -1;
 }
 
+/* Suggests as you type, without a dropdown arrow to open the whole list. */
+.ds-type-ahead::-webkit-calendar-picker-indicator {
+  display: none !important;
+}
+
 @media (min-width: 860px) {
   .ds-filters {
     grid-template-columns: 1fr 1fr 2fr;

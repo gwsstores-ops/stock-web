@@ -45,7 +45,18 @@ export async function GET(req: Request) {
   const field = /^[a-z0-9_]+$/.test(params.get("field") ?? "") ? params.get("field")! : "";
   const value = (params.get("value") ?? "").trim().replace(/[%_\\]/g, "");
 
-  let query = supabaseAdmin().from("document").select(LIST_COLUMNS, { count: "exact" });
+  const db = supabaseAdmin();
+  let query = db.from("document").select(LIST_COLUMNS, { count: "exact" });
+
+  // kind=certs|sales: documents filed under a template whose name starts CERT / SALES,
+  // and ones no template recognised, which could be either.
+  const prefix = { certs: "CERT", sales: "SALES" }[params.get("kind") ?? ""];
+  if (prefix) {
+    const { data: kinds, error: kindError } = await db.from("doc_template").select("id").ilike("name", `${prefix}%`);
+    if (kindError) return NextResponse.json({ error: kindError.message }, { status: 500 });
+    const ids = (kinds ?? []).map((t) => t.id);
+    query = query.or(ids.length ? `template_id.in.(${ids.join(",")}),template_id.is.null` : "template_id.is.null");
+  }
 
   // A file joined onto another document as a later page counts as filed too.
   if (hash) {
