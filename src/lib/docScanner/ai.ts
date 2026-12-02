@@ -84,10 +84,27 @@ const ask = async <T>(image: string, question: string, schema: Record<string, un
 
 export type AiReading = { fields: Record<string, FieldResult> } & Usage;
 
-export const readWithAi = async (image: string, template: DocTemplate): Promise<AiReading> => {
+/** A value a person changed on the Review screen after it was read. */
+export type Correction = { field_key: string; read_value: string; corrected_value: string };
+
+/** Past mistakes on this kind of document, so they aren't made again. */
+const describeCorrections = (template: DocTemplate, corrections: Correction[]) => {
+  const labels = new Map(template.fields.map((f) => [f.key, f.label]));
+  const lines = corrections
+    .filter((c) => labels.has(c.field_key))
+    .map(
+      (c) =>
+        `- ${labels.get(c.field_key)}: ${c.read_value ? `read as "${c.read_value}"` : "nothing was read"}, but it was "${c.corrected_value}"`
+    );
+  return lines.length
+    ? `\n\nOn earlier documents of this kind, a person corrected these readings. Learn from them - look in the same place and read the value the same way - but always read this page's own value, never copy one of these:\n${lines.join("\n")}`
+    : "";
+};
+
+export const readWithAi = async (image: string, template: DocTemplate, corrections: Correction[] = []): Promise<AiReading> => {
   const { answer, ...usage } = await ask<Record<string, string | null>>(
     image,
-    `This is a ${template.name}. Read these fields:\n${template.fields.map(describeField).join("\n")}`,
+    `This is a ${template.name}. Read these fields:\n${template.fields.map(describeField).join("\n")}${describeCorrections(template, corrections)}`,
     {
       type: "object",
       properties: Object.fromEntries(
