@@ -23,6 +23,7 @@ The old `stock` table is never modified by anything in this folder.
 | `17_container_tracking.sql` | Adds `container_map` (the container → supplier ref cross reference) and `container_tracking` (last-known positions) for the Containers tab and the Admin → Containers tool |
 | `18_container_map_multi_ref.sql` | `container_map` moves from one row per container to one row per (container, supplier ref) pair, so a container carrying more than one supplier's goods can have both refs recorded |
 | `19_bulk_add_stock.sql` | `bulk_add_stock` (service key only): same find-or-create insert as `add_stock_line`, but takes many rows in one call (all-or-nothing) for the Admin → Bulk Add Stock tool |
+| `28_stocked_product_gws_in.sql` | `stocked_product` also counts pallets moved to GWS-IN in the last 7 days, so a size whose last pallet just moved to GWS stays in the search dropdowns (rollback: re-run `04_read_views.sql`) |
 | `99_rollback.sql` / `06_rollback_functions.sql` / `07_rollback_import_sync.sql` / `14_rollback_gws_in_recent_arrivals.sql` / `15_rollback_add_stock_line_new_product.sql` / `16_rollback_accept_gws_in.sql` / `17_rollback_container_tracking.sql` / `18_rollback_container_map_multi_ref.sql` / `19_rollback_bulk_add_stock.sql` | Remove the new tables / functions / trigger |
 
 Needs `SUPABASE_SERVICE_ROLE_KEY` (server only, never `NEXT_PUBLIC_`) in `.env.local` and in the host's environment settings.
