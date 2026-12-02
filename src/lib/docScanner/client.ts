@@ -187,11 +187,21 @@ export type FileOutcome =
 
 export type FileStage = "preparing" | "reading" | "joining" | "uploading" | ReadProgress;
 
-/** Compared ignoring spaces, case and punctuation OCR adds or drops. */
-const sameNumber = (a: string, b: string) => {
-  const plain = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  return plain(a) !== "" && plain(a) === plain(b);
-};
+/**
+ * Compared ignoring spaces, case, punctuation and leading zeros, which OCR
+ * adds or drops: SO00022339/1 is SO0022339/1.
+ */
+const plainNumber = (value: string) =>
+  value
+    .toUpperCase()
+    .replace(/(^|[^0-9])0+(?=\d)/g, "$1")
+    .replace(/[^A-Z0-9]/g, "");
+
+const sameNumber = (a: string, b: string) => plainNumber(a) !== "" && plainNumber(a) === plainNumber(b);
+
+/** The longest run of digits without its leading zeros, to look the number up by. */
+const numberCore = (value: string) =>
+  (value.match(/\d+/g) ?? []).map((d) => d.replace(/^0+(?=\d)/, "")).sort((x, y) => y.length - x.length)[0] ?? value;
 
 /** The page a file starts on, from its printed page number: "2/2" and "Page 2 of 3" are 2. */
 const printedPage = (template: DocTemplate | null, fields: Record<string, FieldResult>) => {
@@ -235,7 +245,8 @@ const findDocOf = async (
   if (!template || !numberField || !number) return null;
 
   if (page) {
-    const params = new URLSearchParams({ template: String(template.id), field: numberField.key, value: number });
+    // Looked up by the number's digits, then compared in full.
+    const params = new URLSearchParams({ template: String(template.id), field: numberField.key, value: numberCore(number) });
     const { docs } = await json<{ docs: DocRecord[] }>(await fetch(`/api/doc-scanner/docs?${params}`));
     const match = docs.find((d) => sameNumber(d.fields?.[numberField.key]?.value ?? "", number));
     return match ? openDoc(match.id) : null;

@@ -255,6 +255,8 @@ export const cleanValue = (
   { kind, dateOrder, key }: Pick<TemplateField, "kind" | "dateOrder"> & Partial<Pick<TemplateField, "key">>
 ) => {
   const text = raw
+    // Invisible characters from a PDF's text layer stop a typed search matching.
+    .replace(/[­​-‏⁠﻿]/g, "")
     .replace(/\s+/g, " ")
     .trim()
     .replace(/^[\s|!\[\]{}()_~*:;,.'"`§]+|[\s|!\[\]{}()_~*:;,'"`§#\-—–]+$/g, "")

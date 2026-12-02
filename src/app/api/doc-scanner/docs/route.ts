@@ -40,7 +40,7 @@ export async function GET(req: Request) {
   const status = params.get("status");
   const hash = params.get("hash");
   const offset = Math.max(0, Number(params.get("offset")) || 0);
-  // template + field + value: documents of that type whose field reads value, to join pages onto.
+  // template + field + value: documents of that type whose field contains value, to join pages onto.
   const template = Number(params.get("template")) || 0;
   const field = /^[a-z0-9_]+$/.test(params.get("field") ?? "") ? params.get("field")! : "";
   const value = (params.get("value") ?? "").trim().replace(/[%_\\]/g, "");
@@ -70,7 +70,7 @@ export async function GET(req: Request) {
     query = query.ilike("search_text", `%${term.replace(/[%_\\]/g, "")}%`);
   }
   if (template && field && value) {
-    query = query.eq("template_id", template).ilike(`fields->${field}->>value`, value);
+    query = query.eq("template_id", template).ilike(`fields->${field}->>value`, `%${value}%`);
   }
   if (customer) query = query.ilike("fields->customer->>value", `%${customer}%`);
   for (const [name, raw] of params) {
