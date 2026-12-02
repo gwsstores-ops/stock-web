@@ -3,7 +3,6 @@
 import { useRef, useState, type DragEvent } from "react";
 import { fileDocument, type FileStage } from "@/lib/docScanner/client";
 import type { DocTemplate } from "@/lib/docScanner/types";
-import PhonePages from "./PhonePages";
 
 type AddTabProps = {
   templates: DocTemplate[];
@@ -27,7 +26,7 @@ const stageText = (stage: FileStage) => {
   return stage.stage === "ocr" ? `Reading${of}…` : `Checking${of}…`;
 };
 
-/** Upload PDFs or photos, or take photos of a document page by page on a phone. */
+/** Upload PDFs or photos. */
 export default function AddTab({ templates, onFiled, onOpen }: AddTabProps) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [over, setOver] = useState(false);
@@ -147,8 +146,6 @@ export default function AddTab({ templates, onFiled, onOpen }: AddTabProps) {
           />
         </div>
       </section>
-
-      <PhonePages onFile={(pdf) => add([pdf], "phone")} />
 
       {jobs.length > 0 && (
         <section className="panel">
