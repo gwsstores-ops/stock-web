@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { BUCKET, buildSearchText, pageLabels, pickDocDate } from "@/lib/docScanner/server";
+import { BUCKET, buildSearchText, pageLabels, pickDocDate, storable, storableFields } from "@/lib/docScanner/server";
 import type { FieldResult, TemplateField } from "@/lib/docScanner/types";
 
 type Params = { params: Promise<{ id: string }> };
@@ -26,8 +26,8 @@ export async function POST(req: Request, { params }: Params) {
   if (readError) return NextResponse.json({ error: readError.message }, { status: 500 });
   if (!current) return NextResponse.json({ error: "Document not found" }, { status: 404 });
 
-  const fields = (body.fields ?? {}) as Record<string, FieldResult>;
-  const ocrText = [current.ocr_text, String(body.ocr_text ?? "")].filter(Boolean).join("\n");
+  const fields = storableFields((body.fields ?? {}) as Record<string, FieldResult>);
+  const ocrText = [current.ocr_text, storable(String(body.ocr_text ?? ""))].filter(Boolean).join("\n");
 
   let dateKeys: string[] = [];
   if (current.template_id) {

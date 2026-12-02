@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { BUCKET, VIEW_LINK_SECONDS, buildSearchText, pickDocDate } from "@/lib/docScanner/server";
+import { BUCKET, VIEW_LINK_SECONDS, buildSearchText, pickDocDate, storableFields } from "@/lib/docScanner/server";
 import type { FieldResult, TemplateField } from "@/lib/docScanner/types";
 
 type Params = { params: Promise<{ id: string }> };
@@ -82,7 +82,7 @@ export async function PATCH(req: Request, { params }: Params) {
   if (readError) return NextResponse.json({ error: readError.message }, { status: 500 });
   if (!current) return NextResponse.json({ error: "Document not found" }, { status: 404 });
 
-  const fields = (body?.fields ?? {}) as Record<string, FieldResult>;
+  const fields = storableFields((body?.fields ?? {}) as Record<string, FieldResult>);
   const templateId = body?.template_id === undefined ? current.template_id : body.template_id;
 
   // Read under another template, the old values aren't readings of these fields.

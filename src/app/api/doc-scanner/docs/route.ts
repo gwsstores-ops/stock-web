@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { buildSearchText, foldForSearch, pageLabels, pickDocDate } from "@/lib/docScanner/server";
+import { buildSearchText, foldForSearch, pageLabels, pickDocDate, storable, storableFields } from "@/lib/docScanner/server";
 import type { FieldResult, TemplateField } from "@/lib/docScanner/types";
 
 const LIST_COLUMNS =
@@ -102,9 +102,9 @@ export async function POST(req: Request) {
   }
 
   const db = supabaseAdmin();
-  const fields = (body.fields ?? {}) as Record<string, FieldResult>;
-  const fileName = String(body.file_name ?? "document.pdf");
-  const ocrText = String(body.ocr_text ?? "");
+  const fields = storableFields((body.fields ?? {}) as Record<string, FieldResult>);
+  const fileName = storable(String(body.file_name ?? "document.pdf"));
+  const ocrText = storable(String(body.ocr_text ?? ""));
 
   let dateKeys: string[] = [];
   if (body.template_id) {

@@ -32,6 +32,21 @@ export const foldForSearch = (text: string) =>
     .replace(/b/g, "8")
     .replace(/z/g, "2");
 
+/**
+ * Without the null and other control characters some PDFs' text layers
+ * carry - Postgres refuses to store \u0000 ("unsupported Unicode escape sequence").
+ */
+export const storable = (text: string) =>
+  text
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+    // Half of a broken emoji-style character pair can't be stored either.
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
+
+export const storableFields = (fields: Record<string, FieldResult>) =>
+  Object.fromEntries(
+    Object.entries(fields).map(([key, result]) => [key, { ...result, value: storable(String(result?.value ?? "")) }])
+  );
+
 export const buildSearchText = (
   fields: Record<string, FieldResult>,
   fileName: string,
