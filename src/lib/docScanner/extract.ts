@@ -1,3 +1,4 @@
+import { normaliseFinish } from "./finishes";
 import type { Box, DateOrder, DocTemplate, FieldResult, OcrWord, TemplateField } from "./types";
 
 /**
@@ -249,7 +250,10 @@ const toIsoDate = (raw: string, order: DateOrder = "dmy"): string | null => {
 };
 
 /** Tidies a value read off the page. ok is false when it doesn't look right. */
-export const cleanValue = (raw: string, { kind, dateOrder }: Pick<TemplateField, "kind" | "dateOrder">) => {
+export const cleanValue = (
+  raw: string,
+  { kind, dateOrder, key }: Pick<TemplateField, "kind" | "dateOrder"> & Partial<Pick<TemplateField, "key">>
+) => {
   const text = raw
     .replace(/\s+/g, " ")
     .trim()
@@ -269,6 +273,8 @@ export const cleanValue = (raw: string, { kind, dateOrder }: Pick<TemplateField,
     const iso = toIsoDate(text, dateOrder);
     return { value: iso ?? text, ok: iso !== null };
   }
+
+  if (key === "finish" && text) return { value: normaliseFinish(text), ok: true };
 
   return { value: text, ok: text !== "" };
 };

@@ -120,11 +120,11 @@ export default function DocViewer({
     setBusy("Saving…");
     setError("");
 
-    // Typed dates and numbers are tidied the same way as read ones (20/11/26 -> 2026-11-20).
+    // Typed dates, numbers and finishes are tidied the same way as read ones (20/11/26 -> 2026-11-20).
     const tidied = Object.fromEntries(
       Object.entries(fields).map(([key, result]) => {
         const field = template?.fields.find((f) => f.key === key);
-        if (!field || field.kind === "text" || !result.value) return [key, result];
+        if (!field || (field.kind === "text" && field.key !== "finish") || !result.value) return [key, result];
         const clean = cleanValue(result.value, typed(field));
         return [key, clean.ok ? { ...result, value: clean.value } : result];
       })
