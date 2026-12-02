@@ -1310,6 +1310,45 @@ select.control,
 }
 
 /* Doc Scanner */
+.ds-modes {
+  display: grid;
+  gap: 12px;
+}
+
+.ds-mode {
+  min-height: 96px;
+  color: var(--navy-900);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  cursor: pointer;
+}
+
+.ds-mode:hover {
+  border-color: var(--navy-900);
+}
+
+@media (min-width: 720px) {
+  .ds-modes {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.ds-mode-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.ds-mode-bar h2 {
+  margin: 0;
+}
+
 .ds-tabs {
   display: flex;
   gap: 6px;

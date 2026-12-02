@@ -8,19 +8,33 @@ import DocViewer from "./DocViewer";
 import { fetchTemplates, json } from "@/lib/docScanner/client";
 import type { DocTemplate } from "@/lib/docScanner/types";
 
-type Tab = "search" | "add" | "review";
+type Mode = "add" | "certs" | "sales";
+type Tab = "add" | "review";
 
 // Supabase's free plan storage.
 const STORAGE_LIMIT_BYTES = 1024 ** 3;
 
+// Certs and Sales are the same search for now.
+const MODES: { id: Mode; label: string }[] = [
+  { id: "add", label: "Add" },
+  { id: "certs", label: "Certs" },
+  { id: "sales", label: "Sales" }
+];
+
 const TABS: { id: Tab; label: string }[] = [
-  { id: "search", label: "Search" },
   { id: "add", label: "Add" },
   { id: "review", label: "Review" }
 ];
 
+// The mode lives in the URL hash so the phone's back button returns to the three buttons.
+const readMode = (): Mode | null => {
+  const hash = window.location.hash.slice(1);
+  return MODES.some((m) => m.id === hash) ? (hash as Mode) : null;
+};
+
 export default function DocScannerPage() {
-  const [tab, setTab] = useState<Tab>("search");
+  const [mode, setMode] = useState<Mode | null>(null);
+  const [tab, setTab] = useState<Tab>("add");
   const [templates, setTemplates] = useState<DocTemplate[]>([]);
   const [query, setQuery] = useState("");
   const [from, setFrom] = useState("");
@@ -72,6 +86,30 @@ export default function DocScannerPage() {
       });
   }, [refreshKey]);
 
+  useEffect(() => {
+    const sync = () => {
+      setMode(readMode());
+      setOpenDoc(null);
+    };
+    sync();
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+
+  const chooseMode = (next: Mode) => {
+    setQuery("");
+    setFrom("");
+    setTo("");
+    setCustomer("");
+    setTab("add");
+    window.history.pushState(null, "", `#${next}`);
+    setMode(next);
+  };
+
+  const goBack = () => {
+    if (readMode()) window.history.back();
+  };
+
   const changed = () => setRefreshKey((k) => k + 1);
 
   // Nothing is listed until there's something to look for.
@@ -86,21 +124,43 @@ export default function DocScannerPage() {
     <main className="page-shell page-shell-wide">
       <AppHeader title="Doc Scanner" />
 
-      <div className="ds-tabs" role="tablist">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.id}
-            className="ds-tab"
-            onClick={() => switchTab(t.id)}
-          >
-            {t.label}
-            {t.id === "review" && reviewCount > 0 && <span className="ds-count">{reviewCount}</span>}
+      {mode === null && (
+        <div className="ds-modes">
+          {MODES.map((m) => (
+            <button key={m.id} type="button" className="ds-mode" onClick={() => chooseMode(m.id)}>
+              {m.label}
+              {m.id === "add" && reviewCount > 0 && <span className="ds-count">{reviewCount}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {mode !== null && (
+        <div className="ds-mode-bar">
+          <button type="button" className="button button-secondary" onClick={goBack}>
+            ← Back
           </button>
-        ))}
-      </div>
+          <h2>{MODES.find((m) => m.id === mode)?.label}</h2>
+        </div>
+      )}
+
+      {mode === "add" && (
+        <div className="ds-tabs" role="tablist">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              className="ds-tab"
+              onClick={() => switchTab(t.id)}
+            >
+              {t.label}
+              {t.id === "review" && reviewCount > 0 && <span className="ds-count">{reviewCount}</span>}
+            </button>
+          ))}
+        </div>
+      )}
 
       {error && (
         <p className="helper-text" role="alert" style={{ color: "#a51620" }}>
@@ -114,14 +174,14 @@ export default function DocScannerPage() {
           templates={templates}
           onClose={() => setOpenDoc(null)}
           onChanged={changed}
-          readOnly={tab === "search"}
+          readOnly={mode !== "add"}
           canEdit={admin}
         />
       )}
 
       {/* Lists stay mounted under an open document so their place isn't lost. */}
       <div hidden={openDoc !== null}>
-        {tab === "search" && (
+        {(mode === "certs" || mode === "sales") && (
           <section className="panel">
             <label className="field">
               <span className="field-label">Search</span>
@@ -195,7 +255,7 @@ export default function DocScannerPage() {
           </section>
         )}
 
-        {tab === "add" && (
+        {mode === "add" && tab === "add" && (
           <>
             <AddTab templates={templates} onFiled={changed} onOpen={setOpenDoc} />
             {usedBytes !== null && (
@@ -207,7 +267,7 @@ export default function DocScannerPage() {
           </>
         )}
 
-        {tab === "review" && (
+        {mode === "add" && tab === "review" && (
           <section className="panel">
             <div className="section-heading">
               <div>
