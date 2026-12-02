@@ -1,4 +1,4 @@
-import { normaliseFinish } from "./finishes";
+import { normaliseFinish, normaliseSize } from "./values";
 import type { Box, DateOrder, DocTemplate, FieldResult, OcrWord, TemplateField } from "./types";
 
 /**
@@ -275,6 +275,7 @@ export const cleanValue = (
   }
 
   if (key === "finish" && text) return { value: normaliseFinish(text), ok: true };
+  if (key === "size" && text) return { value: normaliseSize(text), ok: true };
 
   return { value: text, ok: text !== "" };
 };

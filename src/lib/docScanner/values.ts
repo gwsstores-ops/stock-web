@@ -19,3 +19,17 @@ const FINISHES: { name: string; patterns: RegExp[] }[] = [
 /** The finish's one name, or the value as read when it isn't a known finish. */
 export const normaliseFinish = (value: string) =>
   FINISHES.find((f) => f.patterns.some((p) => p.test(value)))?.name ?? value;
+
+/**
+ * Sizes are filed as diameter X length, without the thread's M:
+ * M.30X120, M30 x 120, M30×120mm -> 30X120. Anything else is kept as read.
+ */
+export const normaliseSize = (value: string) => {
+  const size = value
+    .toUpperCase()
+    .replace(/\s+/g, "")
+    .replace(/[×*]/g, "X")
+    .replace(/^M\.?(?=\d)/, "")
+    .replace(/MM$/, "");
+  return /^\d+(\.\d+)?(X\d+(\.\d+)?)?$/.test(size) ? size : value;
+};
