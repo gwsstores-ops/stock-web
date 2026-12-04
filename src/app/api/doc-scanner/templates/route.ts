@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { adminOnly } from "@/lib/docScanner/server";
+import { BUCKET, adminOnly, safeName } from "@/lib/docScanner/server";
 
 // GET -> every template (there are only a handful). Anyone can read them to scan with.
 export async function GET() {
@@ -13,7 +13,7 @@ export async function GET() {
   return NextResponse.json({ templates: data });
 }
 
-// POST { name, keywords, fields, reader, sample_path, sample_words } -> { id } (Admin only)
+// POST { name, keywords, fields, reader, sample_path, sample_words, copy_sample_of? } -> { id } (Admin only)
 export async function POST(req: Request) {
   const denied = await adminOnly();
   if (denied) return denied;
@@ -23,15 +23,37 @@ export async function POST(req: Request) {
 
   if (!name) return NextResponse.json({ error: "Give the template a name" }, { status: 400 });
 
-  const { data, error } = await supabaseAdmin()
+  const db = supabaseAdmin();
+  let samplePath = body.sample_path ?? null;
+  let sampleWords = body.sample_words ?? null;
+
+  // "Save as new template": the copy gets its own copy of the original's sample
+  // image, so deleting either template can't remove the other's sample.
+  if (!samplePath && body.copy_sample_of != null) {
+    const { data: source } = await db
+      .from("doc_template")
+      .select("sample_path, sample_words")
+      .eq("id", body.copy_sample_of)
+      .maybeSingle();
+    if (source?.sample_path) {
+      const month = new Date().toISOString().slice(0, 7);
+      const to = `samples/${month}/${crypto.randomUUID()}_${safeName(`${name}.jpg`)}`;
+      const { error: copyError } = await db.storage.from(BUCKET).copy(source.sample_path, to);
+      if (copyError) return NextResponse.json({ error: copyError.message }, { status: 500 });
+      samplePath = to;
+      sampleWords = sampleWords ?? source.sample_words;
+    }
+  }
+
+  const { data, error } = await db
     .from("doc_template")
     .insert({
       name,
       keywords: body.keywords ?? [],
       fields: body.fields ?? [],
       reader: body.reader === "ai" ? "ai" : "boxes",
-      sample_path: body.sample_path ?? null,
-      sample_words: body.sample_words ?? null
+      sample_path: samplePath,
+      sample_words: sampleWords
     })
     .select("id")
     .single();

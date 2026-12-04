@@ -57,6 +57,8 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // The name it was opened with, so "Save as new template" can insist on a different one.
+  const [openedName, setOpenedName] = useState("");
   // A newly read sample, uploaded when the template is saved.
   const newSample = useRef<HTMLCanvasElement | null>(null);
   const sampleInput = useRef<HTMLInputElement>(null);
@@ -73,6 +75,7 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
         }>(await fetch(`/api/doc-scanner/templates/${id}`));
         if (!active) return;
         setName(template.name);
+        setOpenedName(template.name);
         setKeywords(template.keywords.join("\n"));
         setReader(template.reader ?? "boxes");
         setFields(template.fields);
@@ -174,9 +177,14 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
     }
   };
 
-  const save = async () => {
+  /** Saves the template, or with asNew a separate copy of it - the one that was opened stays as it was. */
+  const save = async (asNew = false) => {
     const keys = fields.map((f) => f.key);
+    const create = id === null || asNew;
     if (!name.trim()) return setError("Give the template a name");
+    if (asNew && name.trim().toLowerCase() === openedName.trim().toLowerCase()) {
+      return setError("Change the name first, so the new template can be told apart from this one");
+    }
     if (!image && reader !== "ai") return setError("Upload a sample first");
     if (!fields.length) return setError(reader === "ai" ? "Add at least one field" : "Draw at least one box");
     if (keys.some((k) => !k)) return setError("Every field needs a name");
@@ -194,11 +202,13 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
         body.sample_words = words;
       } else if (!samplePath && image) {
         body.sample_words = words;
+      } else if (asNew && samplePath) {
+        body.copy_sample_of = id;
       }
 
       await json(
-        await fetch(id === null ? "/api/doc-scanner/templates" : `/api/doc-scanner/templates/${id}`, {
-          method: id === null ? "POST" : "PUT",
+        await fetch(create ? "/api/doc-scanner/templates" : `/api/doc-scanner/templates/${id}`, {
+          method: create ? "POST" : "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body)
         })
@@ -465,9 +475,14 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
             }}
           />
 
-          <button type="button" className="button button-primary" onClick={save} disabled={Boolean(busy)}>
+          <button type="button" className="button button-primary" onClick={() => save()} disabled={Boolean(busy)}>
             Save template
           </button>
+          {id !== null && (
+            <button type="button" className="button button-secondary" onClick={() => save(true)} disabled={Boolean(busy)}>
+              Save as new template
+            </button>
+          )}
           {id !== null &&
             (confirmDelete ? (
               <div className="ds-inline">
