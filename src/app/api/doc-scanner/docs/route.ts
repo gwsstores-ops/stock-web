@@ -4,7 +4,7 @@ import { buildSearchText, foldForSearch, pageLabels, pickDocDate, storable, stor
 import type { FieldResult, TemplateField } from "@/lib/docScanner/types";
 
 const LIST_COLUMNS =
-  "id, template_id, file_path, file_name, source, pages, status, fields, doc_date, created_at, doc_template(name)";
+  "id, template_id, file_path, file_name, file_size, source, pages, status, fields, doc_date, created_at, doc_template(name)";
 
 const PAGE_SIZE = 50;
 
@@ -30,6 +30,7 @@ const dayAfter = (iso: string) => {
 // The dates are the document's own date, or the day it was scanned when it has none.
 // customer is part of the value read into a "Customer" field.
 // f_<field>=value: part of the value read into that field, e.g. f_heat_number=A123.
+// type=<template id> or type=none: only that kind of document, or ones no template recognised.
 export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
   const q = foldForSearch(params.get("q")?.trim() ?? "");
@@ -64,6 +65,10 @@ export async function GET(req: Request) {
       ? query.or(`file_hash.eq.${hash},page_hashes.cs.{${hash}}`)
       : query.eq("file_hash", hash);
   }
+  const type = params.get("type") ?? "";
+  if (type === "none") query = query.is("template_id", null);
+  else if (Number(type) > 0) query = query.eq("template_id", Number(type));
+
   if (status === "indexed" || status === "review") query = query.eq("status", status);
   for (const term of q.split(/\s+/).filter(Boolean)) {
     // % and _ are wildcards to ilike; searching for them literally isn't needed.

@@ -58,6 +58,11 @@ const tools = [
     href: "/admin/doc-templates",
     label: "Doc Templates",
     icon: "/icons/doc-scanner.svg"
+  },
+  {
+    href: "/admin/scan-settings",
+    label: "Scan Settings",
+    icon: "/icons/scan-settings.svg"
   }
 ];
 

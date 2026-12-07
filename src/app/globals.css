@@ -1624,3 +1624,41 @@ button.ds-item:hover {
   align-self: flex-start;
   margin-top: 6px;
 }
+
+/* Admin -> Scan Settings: every Doc Scanner document as a table. */
+.ss-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.ss-count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 14px 0 10px;
+  font-weight: 700;
+}
+
+.ss-table {
+  font-size: 14px;
+}
+
+.ss-table td {
+  white-space: nowrap;
+}
+
+.ss-table td.ss-left {
+  text-align: left;
+  white-space: normal;
+  min-width: 180px;
+}
+
+.ss-row {
+  cursor: pointer;
+}
+
+.ss-row:hover td {
+  background: #f7f9fc;
+}

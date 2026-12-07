@@ -85,6 +85,8 @@ export type DocRecord = {
   template_name?: string | null;
   file_path: string;
   file_name: string;
+  /** Bytes in storage. */
+  file_size?: number;
   source: string;
   pages: number;
   status: DocStatus;
