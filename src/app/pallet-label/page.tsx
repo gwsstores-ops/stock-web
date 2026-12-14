@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import AppHeader from "@/components/AppHeader";
 import { buildLabelPdf, formatLabelDate, MAX_ITEMS, MAX_SIZES, type LabelOrientation } from "@/lib/labelPdf";
 import { downloadPdf, printLabel } from "@/lib/printJob";
+import NewPalletIdButton from "@/components/NewPalletIdButton";
 
 type ItemBlock = {
   item: string;
@@ -303,16 +304,20 @@ export default function PalletLabelPage() {
           + Add another item
         </button>
 
-        <label className="field" style={{ marginTop: 14 }}>
+        <div className="field" style={{ marginTop: 14 }}>
           <span className="field-label">Pallet ID</span>
-          <input
-            value={palletId}
-            onChange={(e) => setPalletId(e.target.value.toUpperCase())}
-            placeholder="For example: 415ES_04"
-            className="control"
-            autoComplete="off"
-          />
-        </label>
+          <div style={{ display: "flex", gap: 8 }}>
+            <input
+              value={palletId}
+              onChange={(e) => setPalletId(e.target.value.toUpperCase())}
+              placeholder="For example: 415ES_04"
+              className="control"
+              autoComplete="off"
+              aria-label="Pallet ID"
+            />
+            <NewPalletIdButton onPick={setPalletId} />
+          </div>
+        </div>
 
         <label className="field" style={{ marginTop: 14 }}>
           <span className="field-label">Location (optional)</span>

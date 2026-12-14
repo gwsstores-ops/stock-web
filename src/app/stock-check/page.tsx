@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import AppHeader from "@/components/AppHeader";
+import NewPalletIdButton from "@/components/NewPalletIdButton";
 import { areaLabel } from "@/lib/areas";
 import { buildStockCheckLabelPdf } from "@/lib/stockCheckLabelPdf";
 
@@ -664,14 +665,23 @@ export default function Page() {
                         />
                       </td>
                       <td className="pallet-id">
-                        <input
-                          type="text"
-                          value={row.pallet_id ?? ""}
-                          onChange={(e) => editPalletIdLocally(row.id, e.target.value)}
-                          onBlur={(e) => savePalletId(row.id, e.target.value)}
-                          aria-label={`Edit pallet ID for ${row.location}`}
-                          className="control"
-                        />
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <input
+                            type="text"
+                            value={row.pallet_id ?? ""}
+                            onChange={(e) => editPalletIdLocally(row.id, e.target.value)}
+                            onBlur={(e) => savePalletId(row.id, e.target.value)}
+                            aria-label={`Edit pallet ID for ${row.location}`}
+                            className="control"
+                          />
+                          <NewPalletIdButton
+                            compact
+                            onPick={(id) => {
+                              editPalletIdLocally(row.id, id);
+                              savePalletId(row.id, id);
+                            }}
+                          />
+                        </div>
                       </td>
                       {renderItemSizeCells(row)}
                       <td className="pallet-id">
@@ -772,14 +782,23 @@ export default function Page() {
                     <tr key={row.id}>
                       <td>{row.location}</td>
                       <td className="pallet-id">
-                        <input
-                          type="text"
-                          value={row.pallet_id ?? ""}
-                          onChange={(e) => editPalletIdLocally(row.id, e.target.value)}
-                          onBlur={(e) => savePalletId(row.id, e.target.value)}
-                          aria-label={`Edit pallet ID for ${row.location}`}
-                          className="control"
-                        />
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <input
+                            type="text"
+                            value={row.pallet_id ?? ""}
+                            onChange={(e) => editPalletIdLocally(row.id, e.target.value)}
+                            onBlur={(e) => savePalletId(row.id, e.target.value)}
+                            aria-label={`Edit pallet ID for ${row.location}`}
+                            className="control"
+                          />
+                          <NewPalletIdButton
+                            compact
+                            onPick={(id) => {
+                              editPalletIdLocally(row.id, id);
+                              savePalletId(row.id, id);
+                            }}
+                          />
+                        </div>
                       </td>
                       {renderItemSizeCells(row)}
                       <td className="pallet-id">
@@ -895,14 +914,23 @@ export default function Page() {
                     <tr key={row.id}>
                       <td>{row.location}</td>
                       <td className="pallet-id">
-                        <input
-                          type="text"
-                          value={row.pallet_id ?? ""}
-                          onChange={(e) => editPalletIdLocally(row.id, e.target.value)}
-                          onBlur={(e) => savePalletId(row.id, e.target.value)}
-                          aria-label={`Edit pallet ID for ${row.location}`}
-                          className="control"
-                        />
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <input
+                            type="text"
+                            value={row.pallet_id ?? ""}
+                            onChange={(e) => editPalletIdLocally(row.id, e.target.value)}
+                            onBlur={(e) => savePalletId(row.id, e.target.value)}
+                            aria-label={`Edit pallet ID for ${row.location}`}
+                            className="control"
+                          />
+                          <NewPalletIdButton
+                            compact
+                            onPick={(id) => {
+                              editPalletIdLocally(row.id, id);
+                              savePalletId(row.id, id);
+                            }}
+                          />
+                        </div>
                       </td>
                       <td style={getItemStyle(row.item)}>{row.item}</td>
                       <td>

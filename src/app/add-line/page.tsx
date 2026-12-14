@@ -5,6 +5,7 @@ import AppHeader from "@/components/AppHeader";
 import { areaLabel } from "@/lib/areas";
 import { buildLabelPdf, formatLabelDate, MAX_ITEMS, MAX_SIZES, type LabelOrientation } from "@/lib/labelPdf";
 import { downloadPdf, printLabel } from "@/lib/printJob";
+import NewPalletIdButton from "@/components/NewPalletIdButton";
 
 type FilterOption = {
   value: string;
@@ -456,17 +457,21 @@ export default function AddLinePage() {
             </div>
           </div>
 
-          <label className="field">
+          <div className="field">
             <span className="field-label">Pallet ID (optional)</span>
-            <input
-              type="text"
-              value={palletId}
-              onChange={(e) => setPalletId(e.target.value.toUpperCase())}
-              className="control"
-              placeholder="Defaults to the location"
-              autoComplete="off"
-            />
-          </label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input
+                type="text"
+                value={palletId}
+                onChange={(e) => setPalletId(e.target.value.toUpperCase())}
+                className="control"
+                placeholder="Defaults to the location"
+                autoComplete="off"
+                aria-label="Pallet ID"
+              />
+              <NewPalletIdButton onPick={setPalletId} />
+            </div>
+          </div>
         </div>
       </section>
 
@@ -670,15 +675,19 @@ export default function AddLinePage() {
           </p>
 
           <div className="form-stack form-grid">
-            <label className="field">
+            <div className="field">
               <span className="field-label">Pallet ID on the label</span>
-              <input
-                value={labelPalletId}
-                onChange={(e) => setLabelPalletId(e.target.value.toUpperCase())}
-                className="control"
-                autoComplete="off"
-              />
-            </label>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input
+                  value={labelPalletId}
+                  onChange={(e) => setLabelPalletId(e.target.value.toUpperCase())}
+                  className="control"
+                  autoComplete="off"
+                  aria-label="Pallet ID on the label"
+                />
+                <NewPalletIdButton onPick={setLabelPalletId} />
+              </div>
+            </div>
 
             <label className="field">
               <span className="field-label">Location (optional)</span>
