@@ -129,6 +129,40 @@ const threshold = (context: CanvasRenderingContext2D, canvas: HTMLCanvasElement,
   context.putImageData(image, 0, 0);
 };
 
+/** Pages are sent to the AI no bigger than this on their long side - the most it looks at. */
+const AI_IMAGE_LONG_SIDE = 1568;
+
+/** Every page as a base64 JPEG, for reading with AI. */
+export const renderPagesForAi = async (file: File): Promise<string[]> => {
+  const pdfjs = await loadPdfJs();
+  const data = new Uint8Array(await file.arrayBuffer());
+  const doc = await pdfjs.getDocument({ data, useSystemFonts: true, wasmUrl: PDFJS_WASM_URL })
+    .promise;
+  const images: string[] = [];
+
+  for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber += 1) {
+    const page = await doc.getPage(pageNumber);
+    const size = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({
+      scale: AI_IMAGE_LONG_SIDE / Math.max(size.width, size.height)
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("This browser can't draw the page");
+
+    // White behind the page, or a transparent scan turns black as a JPEG.
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvas, canvasContext: context, viewport }).promise;
+    images.push(canvas.toDataURL("image/jpeg", 0.85).split(",")[1]);
+  }
+
+  return images;
+};
+
 /**
  * Pass `ocrPasses` for a supplier whose scans need it (see SupplierRules.ocr):
  * each scanned page is then OCR'd once per pass instead of once as rendered.

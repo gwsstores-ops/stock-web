@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import AppHeader from "@/components/AppHeader";
-import { extractPdf, type ExtractProgress } from "@/lib/containers/extract";
+import { extractPdf, renderPagesForAi, type ExtractProgress } from "@/lib/containers/extract";
 import { buildRows, fromCsv, toCsv } from "@/lib/containers/csv";
 import { findSupplier, SUPPLIERS } from "@/lib/containers/suppliers";
 import type { ParsedLine } from "@/lib/containers/types";
@@ -28,6 +28,8 @@ export default function ContainerLabelsPage() {
   const [vocab, setVocab] = useState<Vocab>(emptyVocab);
   const [labelsBuilding, setLabelsBuilding] = useState(false);
   const [labelsError, setLabelsError] = useState("");
+  const [aiReading, setAiReading] = useState(false);
+  const [aiResult, setAiResult] = useState<{ cost: number; printedTotal: number | null } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -60,6 +62,8 @@ export default function ContainerLabelsPage() {
 
   const isCsv = Boolean(file?.name.toLowerCase().endsWith(".csv"));
   const canRead = Boolean(file && (isCsv || (supplier?.ready && contRef)));
+  const canReadWithAi = Boolean(file && !isCsv && supplier && contRef);
+  const qtyTotal = rows.reduce((sum, row) => sum + (row.qty ?? 0), 0);
 
   const handleRead = async () => {
     if (!file || !canRead) return;
@@ -69,6 +73,7 @@ export default function ContainerLabelsPage() {
     setLines(null);
     setOcrPages([]);
     setProgress(null);
+    setAiResult(null);
 
     try {
       if (isCsv) {
@@ -104,6 +109,40 @@ export default function ContainerLabelsPage() {
     } finally {
       setReading(false);
       setProgress(null);
+    }
+  };
+
+  // Reads the pages with AI, with whatever the rules read as a draft to correct.
+  const handleReadWithAi = async () => {
+    if (!file || !supplier || !canReadWithAi) return;
+
+    setAiReading(true);
+    setError("");
+
+    try {
+      const images = await renderPagesForAi(file);
+      const res = await fetch("/api/container-labels/ai-read", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          images,
+          supplier: { label: supplier.label, notes: supplier.notes },
+          draft: lines ?? [],
+          itemsByCat: vocab.itemsByCat
+        })
+      });
+      const data = await res.json().catch(() => null);
+
+      if (!res.ok || !data?.lines) throw new Error(data?.error ?? "AI reading failed");
+      if (!data.lines.length) throw new Error("The AI found no line items on the packing list.");
+
+      setOcrPages([]);
+      setLines(data.lines);
+      setAiResult({ cost: data.cost, printedTotal: data.printedTotal });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "AI reading failed");
+    } finally {
+      setAiReading(false);
     }
   };
 
@@ -158,6 +197,7 @@ export default function ContainerLabelsPage() {
     setLines(null);
     setError("");
     setOcrPages([]);
+    setAiResult(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
@@ -275,7 +315,7 @@ export default function ContainerLabelsPage() {
             type="button"
             className="button button-primary"
             onClick={handleRead}
-            disabled={!canRead || reading}
+            disabled={!canRead || reading || aiReading}
           >
             {reading
               ? `Reading the ${isCsv ? "CSV" : "PDF"}...`
@@ -283,6 +323,21 @@ export default function ContainerLabelsPage() {
                 ? "Read the CSV"
                 : "Read the packing list"}
           </button>
+
+          {!isCsv && (
+            <button
+              type="button"
+              className="button"
+              onClick={handleReadWithAi}
+              disabled={!canReadWithAi || reading || aiReading}
+            >
+              {aiReading
+                ? "Reading with AI..."
+                : lines && !aiResult
+                  ? "Not right? Read with AI"
+                  : "Read with AI"}
+            </button>
+          )}
 
           {lines && (
             <button type="button" className="button" onClick={handleReset}>
@@ -304,7 +359,8 @@ export default function ContainerLabelsPage() {
         {supplier && !supplier.ready && !isCsv && (
           <p className="helper-text">
             {supplier.label} packing lists are not supported yet. Send one over
-            with the CSV it should produce and the rules can be added.
+            with the CSV it should produce and the rules can be added - or try
+            Read with AI in the meantime.
           </p>
         )}
 
@@ -342,6 +398,17 @@ export default function ContainerLabelsPage() {
           </div>
 
           {labelsError && <p className="search-error">{labelsError}</p>}
+
+          {aiResult && (
+            <p className="helper-text">
+              Read by AI (cost about ${aiResult.cost.toFixed(4)}). Check every
+              line against the PDF.{" "}
+              {aiResult.printedTotal !== null &&
+                (aiResult.printedTotal === qtyTotal
+                  ? `The quantities add up to the printed total of ${qtyTotal}.`
+                  : `The quantities add up to ${qtyTotal}, but the printed total is ${aiResult.printedTotal} - something is off.`)}
+            </p>
+          )}
 
           {ocrPages.length > 0 && (
             <p className="helper-text">
