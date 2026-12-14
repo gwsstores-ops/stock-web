@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import AppHeader from "@/components/AppHeader";
 import { areaLabel } from "@/lib/areas";
+import { buildLabelPdf, formatLabelDate, MAX_ITEMS, MAX_SIZES, type LabelOrientation } from "@/lib/labelPdf";
+import { downloadPdf, printLabel } from "@/lib/printJob";
 
 type FilterOption = {
   value: string;
@@ -10,6 +12,9 @@ type FilterOption = {
 };
 
 const AREAS = ["GWS", "W3", "W4"];
+
+/** A line that's been added and is waiting to go on a pallet label. */
+type HeldLine = { item: string; size: string; qty: string };
 
 export default function AddLinePage() {
   const [area, setArea] = useState("");
@@ -37,6 +42,16 @@ export default function AddLinePage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
+  // Lines held for a pallet label - one label can carry several items and sizes.
+  const [holdForLabel, setHoldForLabel] = useState(false);
+  const [held, setHeld] = useState<HeldLine[]>([]);
+  const [labelPalletId, setLabelPalletId] = useState("");
+  const [labelLocation, setLabelLocation] = useState("");
+  const [orientation, setOrientation] = useState<LabelOrientation>("landscape");
+  const [labelBusy, setLabelBusy] = useState(false);
+  const [labelError, setLabelError] = useState("");
+  const [printStatus, setPrintStatus] = useState("");
 
   const bayRequestRef = useRef(0);
 
@@ -274,15 +289,105 @@ export default function AddLinePage() {
       setQty("");
       setNote("");
       setCode("");
-      setPalletId("");
-      setLocation("");
       setBayOptions([]);
       resetProduct();
+
+      if (holdForLabel) {
+        // A qty of 1 is a placeholder, not a count, so it's left off the label.
+        setHeld((current) => [
+          ...current,
+          { item, size: size.trim(), qty: Number(qty) === 1 ? "" : String(Number(qty)) }
+        ]);
+        if (!held.length) {
+          setLabelPalletId((palletId.trim() || location.trim()).toUpperCase());
+          setLabelLocation(location.trim().toUpperCase());
+        }
+        setPrintStatus("");
+        // Location and pallet ID stay put, ready for the next line on the same pallet.
+      } else {
+        setPalletId("");
+        setLocation("");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Add line failed");
     } finally {
       setSubmitting(false);
     }
+  };
+
+  // Held lines grouped by item, in the order they were added.
+  const labelItems = held.reduce<{ item: string; sizes: string[]; qtys: string[] }[]>((blocks, line) => {
+    const block = blocks.find((b) => b.item === line.item);
+    if (block) {
+      block.sizes.push(line.size);
+      block.qtys.push(line.qty);
+    } else {
+      blocks.push({ item: line.item, sizes: [line.size], qtys: [line.qty] });
+    }
+    return blocks;
+  }, []);
+
+  const labelTooBig =
+    labelItems.length > MAX_ITEMS
+      ? `A label fits up to ${MAX_ITEMS} items - take some lines off.`
+      : labelItems.some((b) => b.sizes.length > MAX_SIZES)
+        ? `A label fits up to ${MAX_SIZES} sizes of one item - take some lines off.`
+        : "";
+
+  const labelReady = held.length > 0 && labelPalletId.trim() !== "" && !labelTooBig && !labelBusy;
+
+  const makeLabel = async () => {
+    const now = new Date();
+    const blob = await buildLabelPdf({
+      items: labelItems,
+      palletId: labelPalletId,
+      location: labelLocation,
+      date: now,
+      orientation
+    });
+    const safeId = labelPalletId.trim().toUpperCase().replace(/[^A-Z0-9_-]+/g, "_");
+    return { blob, fileName: `label_${safeId}_${formatLabelDate(now)}.pdf` };
+  };
+
+  const handlePrintLabel = async () => {
+    if (!labelReady) return;
+
+    setLabelBusy(true);
+    setLabelError("");
+
+    try {
+      const { blob, fileName } = await makeLabel();
+      setPrintStatus(await printLabel(blob, fileName, setPrintStatus));
+    } catch (err) {
+      setPrintStatus("");
+      setLabelError(err instanceof Error ? err.message : "Could not print the label");
+    } finally {
+      setLabelBusy(false);
+    }
+  };
+
+  const handleDownloadLabel = async () => {
+    if (!labelReady) return;
+
+    setLabelBusy(true);
+    setLabelError("");
+
+    try {
+      const { blob, fileName } = await makeLabel();
+      downloadPdf(blob, fileName);
+    } catch (err) {
+      setLabelError(err instanceof Error ? err.message : "Could not make the label");
+    } finally {
+      setLabelBusy(false);
+    }
+  };
+
+  const clearLabel = () => {
+    setHeld([]);
+    setLabelPalletId("");
+    setLabelLocation("");
+    setLabelError("");
+    setPrintStatus("");
   };
 
   return (
@@ -497,6 +602,15 @@ export default function AddLinePage() {
           </label>
         </div>
 
+        <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 14 }}>
+          <input
+            type="checkbox"
+            checked={holdForLabel}
+            onChange={(e) => setHoldForLabel(e.target.checked)}
+          />
+          <span>Hold for a pallet label (keeps the location for the next line)</span>
+        </label>
+
         {error && <p className="search-error">{error}</p>}
         {success && <p style={{ color: "#15803d", fontWeight: 600 }}>{success}</p>}
 
@@ -506,9 +620,134 @@ export default function AddLinePage() {
           onClick={handleSubmit}
           disabled={!canSubmit}
         >
-          {submitting ? "Adding…" : "Add line"}
+          {submitting ? "Adding…" : holdForLabel ? "Add line and hold for label" : "Add line"}
         </button>
       </section>
+
+      {held.length > 0 && (
+        <section className="panel">
+          <div className="section-heading">
+            <div>
+              <p className="section-kicker">Label</p>
+              <h2>
+                {held.length} line{held.length === 1 ? "" : "s"} held for the label
+              </h2>
+            </div>
+          </div>
+
+          <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+            {held.map((line, index) => (
+              <li
+                key={index}
+                style={{
+                  display: "flex",
+                  gap: 8,
+                  alignItems: "center",
+                  padding: "6px 0",
+                  borderBottom: "1px solid var(--line)"
+                }}
+              >
+                <span style={{ flex: 1 }}>
+                  <strong>{line.item}</strong> {line.size}
+                  {line.qty ? ` = ${line.qty}` : ""}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setHeld((current) => current.filter((_, i) => i !== index))}
+                  title="Take this line off the label"
+                  aria-label="Take this line off the label"
+                  className="button button-secondary"
+                  style={{ width: 40, flex: "0 0 auto" }}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          <p className="helper-text">
+            Taking a line off the label doesn&apos;t take it out of stock. A qty of 1 is left off the label.
+          </p>
+
+          <div className="form-stack form-grid">
+            <label className="field">
+              <span className="field-label">Pallet ID on the label</span>
+              <input
+                value={labelPalletId}
+                onChange={(e) => setLabelPalletId(e.target.value.toUpperCase())}
+                className="control"
+                autoComplete="off"
+              />
+            </label>
+
+            <label className="field">
+              <span className="field-label">Location (optional)</span>
+              <input
+                value={labelLocation}
+                onChange={(e) => setLabelLocation(e.target.value.toUpperCase())}
+                className="control"
+                autoComplete="off"
+              />
+            </label>
+          </div>
+
+          <div className="field" style={{ marginTop: 14 }}>
+            <span className="field-label">Page</span>
+            <div style={{ display: "flex", gap: 8 }}>
+              {(["landscape", "portrait"] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => setOrientation(option)}
+                  aria-pressed={orientation === option}
+                  className={`button ${orientation === option ? "button-primary" : "button-secondary"}`}
+                  style={{ flex: 1 }}
+                >
+                  {option === "landscape" ? "Landscape" : "Portrait"}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {labelTooBig && <p className="search-error">{labelTooBig}</p>}
+          {labelError && <p className="search-error">{labelError}</p>}
+          {printStatus && (
+            <p className="helper-text" role="status">
+              {printStatus}
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={handlePrintLabel}
+            disabled={!labelReady}
+            className="button button-primary button-block"
+            style={{ marginTop: 16 }}
+          >
+            {labelBusy ? "Working…" : "Print label"}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadLabel}
+            disabled={!labelReady}
+            className="button button-secondary button-block"
+            style={{ marginTop: 10 }}
+          >
+            Download PDF
+          </button>
+
+          <button
+            type="button"
+            onClick={clearLabel}
+            disabled={labelBusy}
+            className="button button-secondary button-block"
+            style={{ marginTop: 10 }}
+          >
+            Clear label (start the next pallet)
+          </button>
+        </section>
+      )}
     </main>
   );
 }

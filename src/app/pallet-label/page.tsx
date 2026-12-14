@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import AppHeader from "@/components/AppHeader";
 import { buildLabelPdf, formatLabelDate, MAX_ITEMS, MAX_SIZES, type LabelOrientation } from "@/lib/labelPdf";
+import { downloadPdf, printLabel } from "@/lib/printJob";
 
 type ItemBlock = {
   item: string;
@@ -148,43 +149,15 @@ export default function PalletLabelPage() {
     return { blob, fileName: `label_${safeId}_${formatLabelDate(now)}.pdf` };
   };
 
-  // Sends the label to the print queue, then watches it until the stores PC
-  // has printed it (or gives up waiting and says so).
   const handlePrint = async () => {
     if (!ready || building || printing) return;
 
     setPrinting(true);
     setError("");
-    setPrintStatus("Sending to the printer…");
 
     try {
       const { blob, fileName } = await makePdf();
-      const res = await fetch(`/api/print-jobs?name=${encodeURIComponent(fileName)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/pdf" },
-        body: blob
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not send the label to the printer");
-
-      setPrintStatus("Waiting for the stores PC to print it…");
-
-      for (let attempt = 0; attempt < 20; attempt++) {
-        await new Promise((resolve) => setTimeout(resolve, 2000));
-        const check = await fetch(`/api/print-jobs?id=${data.id}`).then((r) => r.json());
-
-        if (check.status === "printed") {
-          setPrintStatus("Printed ✓");
-          return;
-        }
-        if (check.status === "failed") {
-          throw new Error(`The printer had a problem: ${check.error || "unknown error"}`);
-        }
-      }
-
-      setPrintStatus(
-        "Sent, but not printed yet. Is the stores PC switched on? It will print as soon as it is."
-      );
+      setPrintStatus(await printLabel(blob, fileName, setPrintStatus));
     } catch (err) {
       setPrintStatus("");
       setError(err instanceof Error ? err.message : "Could not print the label");
@@ -201,15 +174,7 @@ export default function PalletLabelPage() {
 
     try {
       const { blob, fileName } = await makePdf();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-
-      link.href = url;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
+      downloadPdf(blob, fileName);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not make the label");
     } finally {
