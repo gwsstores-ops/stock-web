@@ -75,7 +75,41 @@ const BLOCK_MIN_PT = 16;
 
 const QTY_FORMAT = new Intl.NumberFormat("en-IE");
 
-export const buildBulkLabelPdf = async (rows: ContainerRow[], date?: Date): Promise<Blob> => {
+/** Numbered pallets first, as numbers (2 before 10), then any others as text. */
+const comparePallets = (a: string, b: string) => {
+  const aNum = /^\d+$/.test(a) ? Number(a) : null;
+  const bNum = /^\d+$/.test(b) ? Number(b) : null;
+  if (aNum !== null && bNum !== null) return aNum - bNum;
+  if (aNum !== null) return -1;
+  if (bNum !== null) return 1;
+  return a.localeCompare(b);
+};
+
+export type LabelPage<T> = { top: T; bottom: T | null };
+
+/**
+ * Cut order: print the stack, cut it across the middle once, put the top
+ * pile on the bottom pile, and every label is in pallet order. Page p holds
+ * label p on top and label p + pages on the bottom; an odd count leaves the
+ * last page's bottom blank. A pallet's labels stay together, in list order.
+ */
+export const cutOrder = <T extends Pick<ContainerRow, "pal">>(rows: T[]): LabelPage<T>[] => {
+  const sorted = [...rows].sort((a, b) => comparePallets(stripMix(a.pal), stripMix(b.pal)));
+  const pages = Math.ceil(sorted.length / LABELS_PER_PAGE);
+  return Array.from({ length: pages }, (_, p) => ({ top: sorted[p], bottom: sorted[p + pages] ?? null }));
+};
+
+/** The old order: top, bottom, top, bottom, as the lines are listed. */
+const listOrder = <T,>(rows: T[]): LabelPage<T>[] =>
+  Array.from({ length: Math.ceil(rows.length / LABELS_PER_PAGE) }, (_, p) => ({
+    top: rows[p * 2],
+    bottom: rows[p * 2 + 1] ?? null
+  }));
+
+export const buildBulkLabelPdf = async (
+  rows: ContainerRow[],
+  options: { cutOrder?: boolean; date?: Date } = {}
+): Promise<Blob> => {
   const missing = rows.filter((row) => !row.item || row.qty === null);
   if (missing.length > 0) {
     throw new Error(
@@ -95,14 +129,15 @@ export const buildBulkLabelPdf = async (rows: ContainerRow[], date?: Date): Prom
   ]);
 
   const doc = new jsPDF({ unit: "pt", format: "a4", orientation: "portrait", compress: true });
-  const dateText = formatLabelDate(date ?? new Date());
+  const dateText = formatLabelDate(options.date ?? new Date());
+  const pages = options.cutOrder ? cutOrder(rows) : listOrder(rows);
 
-  for (let i = 0; i < rows.length; i += 1) {
-    const slotIndex = i % LABELS_PER_PAGE;
-    if (i > 0 && slotIndex === 0) doc.addPage();
+  for (let p = 0; p < pages.length; p += 1) {
+    if (p > 0) doc.addPage();
 
-    const slotTop = MARGIN + slotIndex * SLOT_H;
-    await drawSlot(doc, QRCode, rows[i], slotTop, dateText);
+    const { top, bottom } = pages[p];
+    await drawSlot(doc, QRCode, top, MARGIN, dateText);
+    if (bottom) await drawSlot(doc, QRCode, bottom, MARGIN + SLOT_H, dateText);
   }
 
   return doc.output("blob");

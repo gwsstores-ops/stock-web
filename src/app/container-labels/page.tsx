@@ -28,6 +28,7 @@ export default function ContainerLabelsPage() {
   const [vocab, setVocab] = useState<Vocab>(emptyVocab);
   const [labelsBuilding, setLabelsBuilding] = useState(false);
   const [labelsError, setLabelsError] = useState("");
+  const [labelsCutOrder, setLabelsCutOrder] = useState(true);
   const [aiReading, setAiReading] = useState(false);
   const [aiResult, setAiResult] = useState<{ cost: number; printedTotal: number | null } | null>(null);
 
@@ -175,7 +176,7 @@ export default function ContainerLabelsPage() {
     setLabelsError("");
 
     try {
-      const blob = await buildBulkLabelPdf(rows);
+      const blob = await buildBulkLabelPdf(rows, { cutOrder: labelsCutOrder });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
 
@@ -396,6 +397,17 @@ export default function ContainerLabelsPage() {
               </button>
             </div>
           </div>
+
+          <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
+            <input
+              type="checkbox"
+              checked={labelsCutOrder}
+              onChange={(e) => setLabelsCutOrder(e.target.checked)}
+            />
+            <span>
+              Cut order - print, cut across the middle, put the top pile on the bottom pile
+            </span>
+          </label>
 
           {labelsError && <p className="search-error">{labelsError}</p>}
 
