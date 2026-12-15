@@ -191,9 +191,12 @@ function normalizeRow(raw: RawStockRow): { row: ParsedStockRow; errors: string[]
   };
 }
 
-const norm = (s: string) => (s.trim() === "" ? null : s.trim());
+const norm = (s: string) => (s.trim() === "" ? null : s.trim().toUpperCase());
 
-/** Same grouping as the product_display_label_unique constraint: cat, item, size, diam_display, length_display. */
+/**
+ * Same grouping as the product_display_label_unique constraint: cat, item, size, diam_display, length_display.
+ * Upper/lower case doesn't matter, as in bulk_add_stock: AGRI (70MM) is the catalog's AGRI (70mm).
+ */
 const displayKey = (cat: string, item: string, size: string, diamDisplay: string, lengthDisplay: string) =>
   JSON.stringify([norm(cat), norm(item), norm(size), norm(diamDisplay), norm(lengthDisplay)]);
 
