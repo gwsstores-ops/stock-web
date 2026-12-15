@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { ADMIN_SESSION_COOKIE, isValidAdminToken } from "@/lib/adminAuth";
 import { stripMix } from "@/lib/palletId";
+import { blackSize } from "@/lib/blackSize";
 
 export async function POST(req: Request) {
   const cookieStore = await cookies();
@@ -39,7 +40,7 @@ export async function POST(req: Request) {
       p_pallet_id: (typeof palletId === "string" && stripMix(palletId)) || null,
       p_cat: cat,
       p_item: item,
-      p_size: size,
+      p_size: blackSize(item, size),
       p_diam_value: diamValue,
       p_diam_display: diamDisplay,
       p_length_value: lengthValue ?? null,

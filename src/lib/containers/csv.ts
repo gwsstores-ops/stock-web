@@ -2,6 +2,7 @@ import type { ContainerRow, ParsedLine } from "./types";
 import { padPallet, toCsvNumber } from "./rules";
 import { parseCsv } from "@/lib/certs/combine";
 import { stripMix } from "@/lib/palletId";
+import { blackSize } from "@/lib/blackSize";
 
 // Matches stock_import_sync()'s reading of the old `stock` table: `location`
 // is the bay a pallet sits in (every freshly landed pallet sits in the
@@ -25,10 +26,6 @@ export const CSV_HEADER = [
   "length_display",
   "PO"
 ];
-
-/** GTP tex screws are black - the stock list writes their size as eg 12 X 25 (BLACK). */
-const blackSize = (item: string | null, size: string) =>
-  /^GTP/i.test(item?.trim() ?? "") && !/\(BLACK\)/i.test(size) ? `${size} (BLACK)` : size;
 
 /**
  * Turns parsed lines into finished rows.

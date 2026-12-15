@@ -6,6 +6,7 @@ import { areaLabel } from "@/lib/areas";
 import { buildLabelPdf, formatLabelDate, MAX_ITEMS, MAX_SIZES, type LabelOrientation } from "@/lib/labelPdf";
 import { downloadPdf, printLabel } from "@/lib/printJob";
 import NewPalletIdButton from "@/components/NewPalletIdButton";
+import { blackSize } from "@/lib/blackSize";
 
 type FilterOption = {
   value: string;
@@ -257,6 +258,7 @@ export default function AddLinePage() {
     setSubmitting(true);
     setError("");
     setSuccess("");
+    const finalSize = blackSize(item, size.trim());
 
     try {
       const res = await fetch("/api/add-stock-line", {
@@ -268,7 +270,7 @@ export default function AddLinePage() {
           palletId: palletId.trim(),
           cat,
           item,
-          size: size.trim(),
+          size: finalSize,
           diamValue: matchedDiam ? Number(matchedDiam.value) : parseLeadingNumber(diamText),
           diamDisplay: matchedDiam ? matchedDiam.label : diamText.trim(),
           lengthValue: lengthText.trim()
@@ -286,7 +288,7 @@ export default function AddLinePage() {
 
       if (!res.ok) throw new Error(data.error || "Add line failed");
 
-      setSuccess(`Added ${Number(qty).toLocaleString()} × ${item} (${size}) at ${location.trim()}`);
+      setSuccess(`Added ${Number(qty).toLocaleString()} × ${item} (${finalSize}) at ${location.trim()}`);
       setQty("");
       setNote("");
       setCode("");
@@ -297,7 +299,7 @@ export default function AddLinePage() {
         // A qty of 1 is a placeholder, not a count, so it's left off the label.
         setHeld((current) => [
           ...current,
-          { item, size: size.trim(), qty: Number(qty) === 1 ? "" : String(Number(qty)) }
+          { item, size: finalSize, qty: Number(qty) === 1 ? "" : String(Number(qty)) }
         ]);
         if (!held.length) {
           setLabelPalletId((palletId.trim() || location.trim()).toUpperCase());
