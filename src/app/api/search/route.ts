@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { fetchAllPages } from "@/lib/supabasePaging";
+import { attachPalletLines } from "@/lib/palletLines";
 
 type SearchRow = {
   id: number;
@@ -42,7 +43,7 @@ export async function GET(req: Request) {
 
     if (error) throw new Error(error.message);
 
-    return NextResponse.json({ rows: data ?? [] });
+    return NextResponse.json({ rows: await attachPalletLines(data ?? []) });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Search failed";
 

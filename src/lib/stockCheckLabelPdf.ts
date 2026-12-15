@@ -13,6 +13,7 @@
  * rectangle; the item band and the pallet ID tab follow its corners.
  */
 import { formatLabelDate, highlightFor } from "./labelPdf";
+import { stripMix } from "@/lib/palletId";
 
 type Doc = InstanceType<typeof import("jspdf").jsPDF>;
 
@@ -121,7 +122,7 @@ const drawLabel = async (
 ) => {
   const item = row.item.trim().toUpperCase();
   const size = row.size.trim().toUpperCase();
-  const palletId = (row.pallet_id ?? "").trim().toUpperCase();
+  const palletId = stripMix(row.pallet_id ?? "").toUpperCase();
   const location = row.location.trim().toUpperCase();
 
   // Item band: full label width, rounded at the top to follow the label's corners

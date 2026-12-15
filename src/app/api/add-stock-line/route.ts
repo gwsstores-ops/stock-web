@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { ADMIN_SESSION_COOKIE, isValidAdminToken } from "@/lib/adminAuth";
+import { stripMix } from "@/lib/palletId";
 
 export async function POST(req: Request) {
   const cookieStore = await cookies();
@@ -35,7 +36,7 @@ export async function POST(req: Request) {
     const { data: lineId, error } = await supabaseAdmin().rpc("add_stock_line", {
       p_area: area,
       p_location: location,
-      p_pallet_id: palletId || null,
+      p_pallet_id: (typeof palletId === "string" && stripMix(palletId)) || null,
       p_cat: cat,
       p_item: item,
       p_size: size,

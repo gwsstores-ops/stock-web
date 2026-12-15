@@ -1,6 +1,7 @@
 import type { ContainerRow, ParsedLine } from "./types";
 import { padPallet, toCsvNumber } from "./rules";
 import { parseCsv } from "@/lib/certs/combine";
+import { stripMix } from "@/lib/palletId";
 
 // Matches stock_import_sync()'s reading of the old `stock` table: `location`
 // is the bay a pallet sits in (every freshly landed pallet sits in the
@@ -25,37 +26,28 @@ export const CSV_HEADER = [
   "PO"
 ];
 
-/** What makes two lines on the same pallet "the same stock" for MIX counting. */
-const productKey = (line: ParsedLine) =>
-  [line.cat, line.item, line.diamValue, line.lengthValue].join("|");
-
 /**
  * Turns parsed lines into finished rows.
  *
- * A pallet carrying more than one distinct product is a mixed pallet and its
- * number gains a `(MIX-n)` suffix, where n counts the distinct products on it.
- * A pallet that simply appears twice with the same product - a split delivery
- * across two purchase orders, say - is not mixed and keeps its plain number.
+ * Pallet IDs stay plain (eg GD205_05). A pallet with two or more lines is a
+ * mixed pallet - the label shows a MIX-n arrow, where n counts its lines.
  */
 export const buildRows = (lines: ParsedLine[], cont: string): ContainerRow[] => {
-  const products = new Map<string, Set<string>>();
+  const counts = new Map<string, number>();
 
   for (const line of lines) {
     const key = padPallet(line.pallet);
-    const seen = products.get(key) ?? new Set<string>();
-    seen.add(productKey(line));
-    products.set(key, seen);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
 
   return lines.map((line) => {
-    const base = padPallet(line.pallet);
-    const distinct = products.get(base)?.size ?? 1;
-    const pal = distinct > 1 ? `${base} (MIX-${distinct})` : base;
+    const pal = padPallet(line.pallet);
+    const palletLines = counts.get(pal) ?? 1;
     const location = `${cont}_${pal}`;
     const size =
       line.sizeOverride ?? `${line.diamDisplay} X ${line.lengthDisplay}`;
 
-    return { ...line, pal, location, size };
+    return { ...line, pal, location, palletLines, size };
   });
 };
 
@@ -88,8 +80,6 @@ export const toCsv = (rows: ContainerRow[], cont: string): string => {
   return [CSV_HEADER.join(","), ...lines].join("\n");
 };
 
-const MIX_SUFFIX = /\s*\(MIX-\d+\)\s*$/i;
-
 const toNumber = (text: string): number | null => {
   const cleaned = text.replace(/,/g, "").trim();
   const value = Number(cleaned);
@@ -100,8 +90,8 @@ const toNumber = (text: string): number | null => {
  * Reads a pallet-label CSV back into lines - either one this tool wrote, or
  * one filled in by hand for a supplier with no rules yet. Only `item` and
  * `qty` are strictly needed for a label; the pallet number comes from `pal`,
- * or failing that from the end of `pallet_id` (eg YF701_01 -> 01). MIX
- * suffixes are dropped because buildRows works them out again.
+ * or failing that from the end of `pallet_id` (eg YF701_01 -> 01). Old
+ * "(MIX-n)" tags are dropped - buildRows works mixed pallets out again.
  */
 export const fromCsv = (text: string): { lines: ParsedLine[]; cont: string } => {
   const [header = [], ...data] = parseCsv(text);
@@ -118,13 +108,13 @@ export const fromCsv = (text: string): { lines: ParsedLine[]; cont: string } => 
     .filter((cells) => cells.some((cell) => cell.trim()))
     .map((cells): ParsedLine => {
       const get = (name: string) => (col(name) >= 0 ? (cells[col(name)] ?? "").trim() : "");
-      const palletId = get("pallet_id").replace(MIX_SUFFIX, "");
+      const palletId = stripMix(get("pallet_id"));
       const underscore = palletId.lastIndexOf("_");
 
       if (!cont) cont = get("cont") || (underscore > 0 ? palletId.slice(0, underscore) : "");
 
       const pallet =
-        get("pal").replace(MIX_SUFFIX, "") ||
+        stripMix(get("pal")) ||
         (underscore > 0 ? palletId.slice(underscore + 1) : palletId);
 
       const diamDisplay = get("diam_display") || get("diam_value");

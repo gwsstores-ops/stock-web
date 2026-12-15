@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { stripMix } from "@/lib/palletId";
 
 export async function POST(req: Request) {
   const { id, label } = await req.json();
-  const trimmed = typeof label === "string" ? label.trim() : "";
+  const trimmed = typeof label === "string" ? stripMix(label) : "";
 
   if (!id || !trimmed) {
     return NextResponse.json({ error: "Missing data" }, { status: 400 });

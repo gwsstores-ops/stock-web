@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { fetchAllPages } from "@/lib/supabasePaging";
 import { escapeLike, exactIlike } from "@/lib/exactMatch";
+import { hasMixTag, stripMix } from "@/lib/palletId";
 
 export async function GET(req: Request) {
   try {
@@ -45,24 +46,35 @@ export async function GET(req: Request) {
     }
 
     // Paged: a plain select stops at 1000 rows (an area-wide preview can be more than that)
-    const { data, error } = await fetchAllPages((from, to) => {
-      let query = supabase
-        .from("stock_flat")
-        .select("id, location, pallet_id, area, item, size, qty, stock_check, needs_label");
+    const fetchRows = (value: string | null) =>
+      fetchAllPages((from, to) => {
+        let query = supabase
+          .from("stock_flat")
+          .select("id, location, pallet_id, area, item, size, qty, stock_check, needs_label");
 
-      if (locationQuery && matchMode === "exact") {
-        query = query.ilike(field, exactIlike(locationQuery));
-      } else if (locationPattern) {
-        query = query.ilike(field, locationPattern);
-      }
-      if (area) query = query.eq("area", area);
+        if (value && matchMode === "exact") {
+          query = query.ilike(field, exactIlike(value));
+        } else if (value) {
+          query = query.ilike(
+            field,
+            matchMode === "contains-rows" ? `%${escapeLike(value)}%` : `${escapeLike(value)}%`
+          );
+        }
+        if (area) query = query.eq("area", area);
 
-      return query
-        .order("location", { ascending: true, nullsFirst: false })
-        .order("pallet_id", { ascending: true })
-        .order("id", { ascending: true })
-        .range(from, to);
-    });
+        return query
+          .order("location", { ascending: true, nullsFirst: false })
+          .order("pallet_id", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to);
+      });
+
+    let { data, error } = await fetchRows(locationQuery);
+
+    // An old label's "(MIX-N)" tag: once the record is plain, look it up without the tag.
+    if (!error && !data?.length && field === "pallet_id" && locationQuery && hasMixTag(locationQuery)) {
+      ({ data, error } = await fetchRows(stripMix(locationQuery)));
+    }
 
     if (error) throw error;
 

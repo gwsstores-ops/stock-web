@@ -1,3 +1,4 @@
+import { stripMix } from "@/lib/palletId";
 /**
  * Draws the A4 pallet label as a PDF in the browser.
  *
@@ -61,11 +62,12 @@ export const HIGHLIGHT_PAD_PT = 6;
 export const GREY_HIGHLIGHT: Highlight = { fill: [185, 185, 185], text: [0, 0, 0] };
 export const BLACK_HIGHLIGHT: Highlight = { fill: [0, 0, 0], text: [255, 255, 255] };
 
-// Items ending in SC: black with white text. Items containing HDG: grey.
-// SC wins when an item is both, as it is the more specific rule.
+// Items ending in SC, starting with GTP or containing HTP: black with white text.
+// Items containing HDG: grey. Black wins when an item is both, as it is the more specific rule.
 export const highlightFor = (item: string): Highlight | null => {
-  if (/\bSC$/.test(item)) return BLACK_HIGHLIGHT;
-  if (item.includes("HDG")) return GREY_HIGHLIGHT;
+  const name = item.trim().toUpperCase();
+  if (/\bSC$/.test(name) || name.startsWith("GTP") || name.includes("HTP")) return BLACK_HIGHLIGHT;
+  if (name.includes("HDG")) return GREY_HIGHLIGHT;
   return null;
 };
 
@@ -88,7 +90,7 @@ export async function buildLabelPdf(input: LabelInput): Promise<Blob> {
     import("qrcode")
   ]);
 
-  const palletId = input.palletId.trim().toUpperCase();
+  const palletId = stripMix(input.palletId).toUpperCase();
   const date = formatLabelDate(input.date ?? new Date());
   const location = (input.location ?? "").trim().toUpperCase();
 

@@ -1,4 +1,5 @@
 import { areaLabel } from "@/lib/areas";
+import { isMixedPallet } from "@/lib/palletId";
 
 // Draws the "simple list" PNG from the search results: item heading, then one block per
 // warehouse (GWS is left out) with location on the left and qty right-aligned. Mixed pallets
@@ -9,14 +10,14 @@ export type SimpleListRow = {
   location: string | null;
   pallet_id: string | null;
   qty: number | null;
+  /** How many lines share this pallet ID at this location (2+ = mixed pallet). */
+  pallet_lines?: number;
 };
 
 const WAREHOUSES = ["W3", "W4"];
 const WIDTH = 600;
 const SCALE = 2; // draw at 2x so the image stays sharp on phones
 const FONT = "'DejaVu Sans', Arial, Helvetica, sans-serif";
-
-const isMix = (palletId: string | null) => !!palletId && palletId.toUpperCase().includes("MIX");
 
 export const simpleListGroups = (rows: SimpleListRow[]) =>
   WAREHOUSES.map(area => ({
@@ -27,7 +28,7 @@ export const simpleListGroups = (rows: SimpleListRow[]) =>
       .map(r => ({
         location: r.location ?? "—",
         qty: (r.qty ?? 0).toLocaleString("en-GB"),
-        mix: isMix(r.pallet_id)
+        mix: isMixedPallet(r.pallet_lines)
       }))
   })).filter(g => g.rows.length > 0);
 

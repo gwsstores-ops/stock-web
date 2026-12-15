@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useState, type CSSProperties } from "react";
 import { areaLabel } from "@/lib/areas";
 import { drawSimpleList, type SimpleListItem } from "@/lib/simpleList";
+import { isMixedPallet } from "@/lib/palletId";
 
 export type SearchResultRow = {
   id: number;
@@ -14,6 +15,8 @@ export type SearchResultRow = {
   size: string;
   qty: number | null;
   gws_in_since: string | null;
+  /** How many lines share this pallet ID at this location (2+ = mixed pallet). */
+  pallet_lines?: number;
 };
 
 type SearchResultsProps = {
@@ -64,9 +67,6 @@ const getItemStyle = (item: string): CSSProperties => {
   }
   return {};
 };
-
-const isMixPallet = (palletId: string | null) =>
-  !!palletId && palletId.toUpperCase().includes("(MIX-");
 
 // Black circle with a white chevron: the "show more" button next to a location or pallet ID
 const ArrowButton = ({ label, onClick }: { label: string; onClick: () => void }) => (
@@ -121,7 +121,7 @@ export default function SearchResults({ rows }: SearchResultsProps) {
     }
   };
 
-  const openMixModal = async (palletId: string) => {
+  const openMixModal = async (palletId: string, location: string | null) => {
     setMixModalPalletId(palletId);
     setMixModalLoading(true);
     setMixModalRows([]);
@@ -131,7 +131,8 @@ export default function SearchResults({ rows }: SearchResultsProps) {
         `/api/preview?field=pallet_id&match=exact&location=${encodeURIComponent(palletId)}`
       );
       const data = await res.json();
-      setMixModalRows(data.rows || []);
+      // The same pallet ID at another location is a different pallet.
+      setMixModalRows(((data.rows || []) as SearchResultRow[]).filter((r) => r.location === location));
     } finally {
       setMixModalLoading(false);
     }
@@ -160,7 +161,7 @@ export default function SearchResults({ rows }: SearchResultsProps) {
     heading: `${filteredRows[0].item} ${filteredRows[0].size}`.trim(),
     rows: filteredRows
       .filter(r => r.area === "W3" || r.area === "W4")
-      .map(({ area, location, pallet_id, qty }) => ({ area, location, pallet_id, qty }))
+      .map(({ area, location, pallet_id, qty, pallet_lines }) => ({ area, location, pallet_id, qty, pallet_lines }))
   });
 
   const openSimpleList = () => {
@@ -366,10 +367,10 @@ export default function SearchResults({ rows }: SearchResultsProps) {
                           )}
                           <td>
                             {row.pallet_id ?? "—"}
-                            {isMixPallet(row.pallet_id) && (
+                            {row.pallet_id && isMixedPallet(row.pallet_lines) && (
                               <ArrowButton
                                 label={`Show what is on ${row.pallet_id}`}
-                                onClick={() => openMixModal(row.pallet_id!)}
+                                onClick={() => openMixModal(row.pallet_id!, row.location)}
                               />
                             )}
                           </td>

@@ -1,3 +1,4 @@
+import { stripMix } from "@/lib/palletId";
 // Shared by the Admin -> Bulk Add Stock preview and apply API routes (and the
 // page's client-side CSV parsing). Mirrors the find-or-create logic in
 // add_stock_line / stock_import_sync (migration/15, migration/07) so a row's
@@ -139,7 +140,7 @@ function normalizeRow(raw: RawStockRow): { row: ParsedStockRow; errors: string[]
 
   const area = get(raw, "area");
   const location = get(raw, "location");
-  const palletId = get(raw, "pallet_id", "palletid", "pallet");
+  const palletId = stripMix(get(raw, "pallet_id", "palletid", "pallet"));
   const cat = get(raw, "cat", "category");
   const item = get(raw, "item");
   const size = get(raw, "size");

@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { ParsedLine } from "./types";
+import { stripMix } from "@/lib/palletId";
 
 /**
  * Reads a packing list's pages with Claude Haiku, for when the supplier's
@@ -115,8 +116,6 @@ const toNumber = (text: string): number | null => {
   return match ? Number(match[0]) : null;
 };
 
-/** The tool works MIX suffixes out itself, so one the AI copied from the draft is dropped. */
-const MIX_SUFFIX = /\s*\(MIX-\d+\)\s*$/i;
 
 const clean = (text: string | null) => text?.trim().toUpperCase() || null;
 
@@ -134,7 +133,7 @@ How GWS turns this supplier's packing lists into rows:
 ${supplier.notes.map((n) => `- ${n}`).join("\n")}
 
 Each row:
-- pallet: the pallet / case / package number as printed, number only - no (MIX-n), the tool adds that itself (a pallet holding several products gets one row per product, each with the same pallet number)
+- pallet: the pallet / case / package number as printed, number only - no (MIX-n), the tool works out mixed pallets itself (a pallet holding several products gets one row per product, each with the same pallet number)
 - cat and item: the GWS category and item name (item includes the finish, eg BOLT HDG)
 - code: the supplier's item code where the rules above use one, otherwise null
 - diam and length: as GWS writes them, eg 16 and 40 for M16X40
@@ -177,7 +176,8 @@ Also give printed_total_qty: the grand total quantity printed on the packing lis
     const lengthDisplay = row.length.trim().toUpperCase();
     const size = row.size.trim().toUpperCase();
     const review = row.note.trim() ? [`AI: ${row.note.trim()}`] : [];
-    const pallet = row.pallet.replace(MIX_SUFFIX, "").trim();
+    // The tool works mixed pallets out itself, so a "(MIX-n)" the AI copied from the draft is dropped.
+    const pallet = stripMix(row.pallet);
     if (!pallet) review.push("No pallet number");
     if (row.qty === null) review.push("No qty");
 

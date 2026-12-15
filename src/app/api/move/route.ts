@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { hasMixTag, stripMix } from "@/lib/palletId";
 
 export async function POST(req: Request) {
   try {
@@ -14,11 +15,19 @@ export async function POST(req: Request) {
     }
 
     // One atomic database call: logs to move_log and moves the pallet (exact match).
-    const { data: moved, error } = await supabaseAdmin().rpc("move_pallet", {
-      p_value: location,
-      p_target: target,
-      p_field: matchField
-    });
+    const movePallet = (value: string) =>
+      supabaseAdmin().rpc("move_pallet", {
+        p_value: value,
+        p_target: target,
+        p_field: matchField
+      });
+
+    let { data: moved, error } = await movePallet(location);
+
+    // An old label's "(MIX-N)" tag: once the record is plain, match it without the tag.
+    if (!error && !moved && matchField === "pallet_id" && hasMixTag(location)) {
+      ({ data: moved, error } = await movePallet(stripMix(location)));
+    }
 
     if (error) throw new Error(error.message);
     if (!moved) {

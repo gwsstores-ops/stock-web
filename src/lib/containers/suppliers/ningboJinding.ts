@@ -690,7 +690,7 @@ export const ningboJinding: SupplierRules = {
     "DIN125 becomes FLAT WASHERS / FLAT WASHER ZP, sized M16 (length 0). DIN9021 becomes OTHER WASHERS / MUDWASHER ZP, sized 8 X 25 X 1.5 with length_value 25.15.",
     "QTY is printed in thousands (0.600 = 600 pcs). It's checked against PCS/BOX x BOX/CTN x CTNS and the printed total.",
     "PO is the last digits of the Order No, eg PO000004944 becomes 4944. The code column carries the supplier's Item No.",
-    "A pallet number printed on two rows with different products is a mixed pallet, eg 18 (MIX-2)."
+    "A pallet number printed on two rows with different products is a mixed pallet - both rows keep the plain number, eg 18, and the label shows the MIX-2 arrow."
   ],
   ocr: [
     { scale: 3, threshold: 0 },

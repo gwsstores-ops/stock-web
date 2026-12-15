@@ -38,11 +38,14 @@ export type ParsedLine = {
   review: string[];
 };
 
-/** A finished CSV row, with pallet numbering and MIX suffixes applied. */
+/** A finished CSV row, with pallet numbering applied. */
 export type ContainerRow = ParsedLine & {
-  /** Zero-padded case number plus a `(MIX-n)` suffix where the pallet is mixed. */
+  /** Zero-padded case number, eg 05. */
   pal: string;
+  /** The pallet ID - container reference + case number, eg GD205_05. */
   location: string;
+  /** How many lines are on this pallet; 2+ is a mixed pallet. */
+  palletLines: number;
   size: string;
 };
 

@@ -14,14 +14,13 @@
  * at a fixed spot and only ever shrinks a line's font when its own text is
  * too wide to fit, never to make room for anything else on the label.
  *
- * A pallet that carries more than one product (a MIX pallet) gets one full
- * label per product rather than squeezing them into one slot: each copy
- * shows the bare pallet number in the diamond, with a black "MIX-n" band
- * running into the diamond from the left, and the pallet id in the footer splits onto two lines, eg
- * "YF849_06" / "(MIX-2)" - the diamond and date stay exactly where they'd
- * be for a plain pallet; only the footer's own height grows.
+ * A pallet with two or more lines (a MIX pallet) gets one full label per line
+ * rather than squeezing them into one slot: each copy shows the pallet number
+ * in the diamond, with a black "MIX-n" band running into the diamond from the
+ * left. The footer id and QR code hold the plain pallet id only, eg YF849_06.
  */
 import type { ContainerRow } from "./containers/types";
+import { mixTag, stripMix } from "./palletId";
 import {
   BASELINE_EM,
   BLACK_HIGHLIGHT,
@@ -67,7 +66,6 @@ const MIX_TAG_H = DIAMOND_RY * 1.1;
 
 const ID_PT = 34;
 const FOOTER_ID_BASELINE_Y = 375.05;
-const FOOTER_ID_BASELINE_Y_MIX: [number, number] = [341.52, 382.32];
 const FOOTER_DATE_BASELINE_Y = 383.47;
 const DATE_PT = 40;
 const QR_PT = 40;
@@ -76,9 +74,6 @@ const HIGHLIGHT_PAD_PT = 6;
 const BLOCK_MIN_PT = 16;
 
 const QTY_FORMAT = new Intl.NumberFormat("en-IE");
-
-/** Splits "06 (MIX-2)" into its bare pallet number and MIX tag, if any. */
-const MIX_PALLET_PATTERN = /^(\d+)\s*\((MIX-\d+)\)$/;
 
 export const buildBulkLabelPdf = async (rows: ContainerRow[], date?: Date): Promise<Blob> => {
   const missing = rows.filter((row) => !row.item || row.qty === null);
@@ -199,9 +194,9 @@ const drawSlot = async (doc: Doc, QRCode: typeof import("qrcode"), row: Containe
   const qty = row.qty ?? 0;
   const qtyText = QTY_FORMAT.format(qty);
 
-  const mixMatch = row.pal.match(MIX_PALLET_PATTERN);
-  const palletLabel = mixMatch ? mixMatch[1] : row.pal;
-  const mixLabel = mixMatch ? mixMatch[2] : null;
+  const palletLabel = stripMix(row.pal);
+  const palletId = stripMix(row.location).toUpperCase();
+  const mixLabel = mixTag(row.palletLines);
 
   // Item heading: bold, underlined, centered on ITEM_CENTER_X (not the page
   // centre - that leaves the diamond's corner clear) unless it's too wide to.
@@ -246,27 +241,22 @@ const drawSlot = async (doc: Doc, QRCode: typeof import("qrcode"), row: Containe
   if (mixLabel) drawMixTag(doc, DIAMOND_CX, diamondCy, mixLabel);
   drawDiamond(doc, DIAMOND_CX, diamondCy, palletLabel);
 
-  // Footer: pallet id (one line, or two for a MIX pallet), QR code and date.
-  const idLines = mixMatch
-    ? [row.location.replace(/\s*\(MIX-\d+\)$/, "").toUpperCase(), `(${mixMatch[2]})`]
-    : [row.location.toUpperCase()];
-  const idBaselines = mixMatch ? FOOTER_ID_BASELINE_Y_MIX : [FOOTER_ID_BASELINE_Y];
-
+  // Footer: the plain pallet id, its QR code, and the date.
   doc.setFont("helvetica", "bold");
   doc.setFontSize(ID_PT);
-  const idWidth = Math.max(...idLines.map((line) => doc.getTextWidth(line)));
+  const idWidth = doc.getTextWidth(palletId);
   const barWidth = idWidth + HIGHLIGHT_PAD_PT * 2 + QR_PT + 6;
-  const barTop = slotTop + idBaselines[0] - ID_PT * BASELINE_EM - 4;
-  const barBottom = slotTop + idBaselines[idBaselines.length - 1] + ID_PT * (1 - BASELINE_EM) + 4;
+  const barTop = slotTop + FOOTER_ID_BASELINE_Y - ID_PT * BASELINE_EM - 4;
+  const barBottom = slotTop + FOOTER_ID_BASELINE_Y + ID_PT * (1 - BASELINE_EM) + 4;
 
   doc.setFillColor(0, 0, 0);
   doc.rect(MARGIN, barTop, barWidth, barBottom - barTop, "F");
 
   doc.setTextColor(255, 255, 255);
-  idLines.forEach((line, i) => doc.text(line, MARGIN + HIGHLIGHT_PAD_PT, slotTop + idBaselines[i]));
+  doc.text(palletId, MARGIN + HIGHLIGHT_PAD_PT, slotTop + FOOTER_ID_BASELINE_Y);
   doc.setTextColor(0, 0, 0);
 
-  const qr = await QRCode.toDataURL(row.location.toUpperCase(), {
+  const qr = await QRCode.toDataURL(palletId, {
     margin: 1,
     width: 300,
     errorCorrectionLevel: "M"
