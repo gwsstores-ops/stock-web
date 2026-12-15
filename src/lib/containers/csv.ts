@@ -26,6 +26,10 @@ export const CSV_HEADER = [
   "PO"
 ];
 
+/** GTP tex screws are black - the stock list writes their size as eg 12 X 25 (BLACK). */
+const blackSize = (item: string | null, size: string) =>
+  /^GTP/i.test(item?.trim() ?? "") && !/\(BLACK\)/i.test(size) ? `${size} (BLACK)` : size;
+
 /**
  * Turns parsed lines into finished rows.
  *
@@ -44,8 +48,9 @@ export const buildRows = (lines: ParsedLine[], cont: string): ContainerRow[] => 
     const pal = padPallet(line.pallet);
     const palletLines = counts.get(pal) ?? 1;
     const location = `${cont}_${pal}`;
-    const size =
+    const baseSize =
       line.sizeOverride ?? `${line.diamDisplay} X ${line.lengthDisplay}`;
+    const size = blackSize(line.item, baseSize);
 
     return { ...line, pal, location, palletLines, size };
   });

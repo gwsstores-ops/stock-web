@@ -336,6 +336,7 @@ export const longThread: SupplierRules = {
     "item is the code exactly as printed, eg GCPSTR/HT60GB19 - it isn't matched to the stock list's item names, pick the right one from the dropdown when checking a row.",
     "Sizes read as diameter X length, eg 14 X 60. A gauge-and-pitch size like 5.5-12 X 70 keeps the full 5.5-12 in diam_display, with diam_value taking just the 5.5.",
     "A pallet holding several products spans several rows under one merged pallet number, and that number is centred across its rows rather than level with the first one - sometimes it doesn't extract at all. Pallet numbers are assumed to run 1, 2, 3... with no gaps, and that count (not the printed digits) is what's written to the CSV; a row is flagged if the PDF's own printed number disagrees with the count.",
+    "GTP screws are black: their size gets (BLACK) on the end, eg 12 X 25 (BLACK) - added for every supplier, matching the stock list.",
     "There's no buyer PO number on this packing list, so PO is always left blank.",
     "Scanned (non-digital) packing lists are read by OCR - check those pages closely, this supplier's rules haven't been tried against one yet."
   ],
