@@ -892,6 +892,32 @@ select.control,
   cursor: pointer;
 }
 
+.mix-count-ball {
+  display: inline-block;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.modal-header .mix-count-ball {
+  margin-left: 0;
+}
+
+.mix-pill-button {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 0 1px 0 0;
+  vertical-align: middle;
+  background: #000;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.mix-pill-button .mix-count-ball {
+  margin-left: 0;
+}
+
 .modal-overlay {
   position: fixed;
   z-index: 200;

@@ -85,6 +85,49 @@ const ArrowButton = ({ label, onClick }: { label: string; onClick: () => void })
   </button>
 );
 
+// Black ball with the number of lines on a mixed pallet. Pictures cover 1-20;
+// more than that is drawn the same way.
+const MixCountBall = ({ count, size = 22 }: { count: number; size?: number }) => {
+  const label = `${count} items on this pallet`;
+  return count >= 1 && count <= 20 ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={`/icons/mix-count/number-${count}.png`}
+      width={size}
+      height={size}
+      alt={label}
+      title={label}
+      className="mix-count-ball"
+    />
+  ) : (
+    <svg viewBox="0 0 24 24" width={size} height={size} role="img" aria-label={label} className="mix-count-ball">
+      <title>{label}</title>
+      <circle cx="12" cy="12" r="12" fill="#000" />
+      <text x="12" y="16.2" textAnchor="middle" fontSize="11" fontWeight="700" fill="#fff" fontFamily="Arial, sans-serif">
+        {count}
+      </text>
+    </svg>
+  );
+};
+
+// A mixed pallet's button: one black pill with the line count on the left and
+// the arrow on the right. The black ball blends into the pill, leaving the number.
+const MixPillButton = ({ count, label, onClick }: { count: number; label: string; onClick: () => void }) => (
+  <button type="button" className="mix-pill-button" onClick={onClick} title={label} aria-label={`${label} (${count} items)`}>
+    <MixCountBall count={count} />
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <path
+        d="M10 7.5 14.5 12 10 16.5"
+        fill="none"
+        stroke="#fff"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  </button>
+);
+
 // GWS floor locations ("FLOOR 1".."FLOOR 5") get a button that shows where the floors are
 const isGwsFloor = (area: string, location: string | null) =>
   area === "GWS" && !!location && location.trim().toUpperCase().startsWith("FLOOR");
@@ -368,7 +411,8 @@ export default function SearchResults({ rows }: SearchResultsProps) {
                           <td>
                             {row.pallet_id ?? "—"}
                             {row.pallet_id && isMixedPallet(row.pallet_lines) && (
-                              <ArrowButton
+                              <MixPillButton
+                                count={row.pallet_lines!}
                                 label={`Show what is on ${row.pallet_id}`}
                                 onClick={() => openMixModal(row.pallet_id!, row.location)}
                               />
@@ -498,7 +542,10 @@ export default function SearchResults({ rows }: SearchResultsProps) {
             <div className="modal-header">
               <div>
                 <p className="section-kicker">Mixed pallet</p>
-                <h2>{mixModalPalletId}</h2>
+                <h2 style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  {mixModalPalletId}
+                  {!mixModalLoading && mixModalRows.length > 0 && <MixCountBall count={mixModalRows.length} size={30} />}
+                </h2>
               </div>
               <button
                 type="button"
