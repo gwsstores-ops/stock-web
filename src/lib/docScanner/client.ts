@@ -149,15 +149,16 @@ const identify = async (read: ReadResult, templates: DocTemplate[]): Promise<Ide
 const addCosts = (...costs: (number | undefined)[]) =>
   costs.some((c) => c !== undefined) ? costs.reduce<number>((sum, c) => sum + (c ?? 0), 0) : undefined;
 
-/** Reads a document and, if it matches a template, its fields. */
+/** Reads a document and, if it matches a template (or is said to be one with known), its fields. */
 export const readAndExtract = async (
   file: File,
   templates: DocTemplate[],
-  onProgress?: (p: ReadProgress) => void
+  onProgress?: (p: ReadProgress) => void,
+  known?: DocTemplate
 ) => {
   const read = await readDocument(file, onProgress);
   try {
-    const { template } = await identify(read, templates);
+    const template = known ?? (await identify(read, templates)).template;
     const { fields } = template ? await readFields(read, template, true) : { fields: {} };
     return { read, template, fields };
   } finally {
@@ -264,14 +265,16 @@ const findDocOf = async (
 /**
  * Reads, matches, uploads and records one document - or, when it's another
  * page of a document already filed, joins it into that one in page order.
- * earlierId is the document the file before went into.
+ * earlierId is the document the file before went into. known files it as
+ * that template without working out which one it is (a template's own sample).
  */
 export const fileDocument = async (
   original: File,
   source: "upload" | "phone",
   templates: DocTemplate[],
   onStage?: (stage: FileStage) => void,
-  earlierId?: number | null
+  earlierId?: number | null,
+  known?: DocTemplate
 ): Promise<FileOutcome> => {
   onStage?.("preparing");
   const file = await toPdf(original);
@@ -283,7 +286,7 @@ export const fileDocument = async (
   if (existing.docs.length) return { kind: "duplicate", id: existing.docs[0].id };
 
   onStage?.("reading");
-  const { read, template, fields } = await readAndExtract(file, templates, onStage);
+  const { read, template, fields } = await readAndExtract(file, templates, onStage, known);
   const page = printedPage(template, fields);
   const labels = labelsFrom(page, read.pages);
 

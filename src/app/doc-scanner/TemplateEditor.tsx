@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import PageView, { type Overlay } from "./PageView";
-import { extractWith, json, uploadFile } from "@/lib/docScanner/client";
+import { extractWith, fileDocument, json, uploadFile } from "@/lib/docScanner/client";
 import { findPhrase, suggestAnchor } from "@/lib/docScanner/extract";
 import { readDocument, toPdf, type ReadProgress } from "@/lib/docScanner/read";
 import {
@@ -61,6 +61,9 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
   const [openedName, setOpenedName] = useState("");
   // A newly read sample, uploaded when the template is saved.
   const newSample = useRef<HTMLCanvasElement | null>(null);
+  // Its file, which can also be filed as a document of this template on saving.
+  const [sampleFile, setSampleFile] = useState<File | null>(null);
+  const [fileSample, setFileSample] = useState(true);
   const sampleInput = useRef<HTMLInputElement>(null);
   const testInput = useRef<HTMLInputElement>(null);
 
@@ -102,6 +105,7 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
       const read = await readDocument(await toPdf(file), progress);
       await read.close();
       newSample.current = read.image;
+      setSampleFile(file);
       setImage(read.image.toDataURL("image/jpeg", 0.85));
       setWords(read.words);
       setTest(null);
@@ -206,7 +210,7 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
         body.copy_sample_of = id;
       }
 
-      await json(
+      const saved = await json<{ id?: number }>(
         await fetch(create ? "/api/doc-scanner/templates" : `/api/doc-scanner/templates/${id}`, {
           method: create ? "POST" : "PUT",
           headers: { "Content-Type": "application/json" },
@@ -214,6 +218,20 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
         })
       );
       onSaved();
+
+      const savedId = create ? saved.id : id;
+      if (sampleFile && fileSample && savedId) {
+        try {
+          setBusy("Filing the sample…");
+          await fileDocument(await toPdf(sampleFile), "upload", [], undefined, null, { ...template, id: savedId });
+        } catch (err) {
+          // The template is saved; saving again would make a second one.
+          setError(
+            `Template saved, but the sample couldn't be filed (${err instanceof Error ? err.message : "failed"}). Close this and upload it through Add.`
+          );
+          return;
+        }
+      }
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save");
@@ -475,6 +493,12 @@ export default function TemplateEditor({ id, onClose, onSaved }: TemplateEditorP
             }}
           />
 
+          {sampleFile && (
+            <label className="ds-inline helper-text" style={{ margin: 0 }}>
+              <input type="checkbox" checked={fileSample} onChange={(e) => setFileSample(e.target.checked)} />
+              Also file the sample as a document, so it can be searched
+            </label>
+          )}
           <button type="button" className="button button-primary" onClick={() => save()} disabled={Boolean(busy)}>
             Save template
           </button>
