@@ -76,6 +76,12 @@ export default function DocScannerPage() {
 
   useEffect(loadTemplates, [loadTemplates]);
 
+  // Templates made or deleted in another tab (eg Admin) are picked up on coming back to this one.
+  useEffect(() => {
+    window.addEventListener("focus", loadTemplates);
+    return () => window.removeEventListener("focus", loadTemplates);
+  }, [loadTemplates]);
+
   useEffect(() => {
     fetch("/api/doc-scanner/admin")
       .then((res) => json<{ admin: boolean }>(res))
