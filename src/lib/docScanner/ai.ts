@@ -97,7 +97,7 @@ const describeCorrections = (template: DocTemplate, corrections: Correction[]) =
         `- ${labels.get(c.field_key)}: ${c.read_value ? `read as "${c.read_value}"` : "nothing was read"}, but it was "${c.corrected_value}"`
     );
   return lines.length
-    ? `\n\nOn earlier documents of this kind, a person corrected these readings. Learn from them - look in the same place and read the value the same way - but always read this page's own value, never copy one of these:\n${lines.join("\n")}`
+    ? `\n\nOn earlier documents of this kind, a person corrected these readings. Learn from them - look in the same place and read the value the same way. Where a person rewrote a value into their own short form (eg a long product description written as "ASS HDG 24X75"), write this page's value in that same form, using this page's own details. Never copy one of these values unchanged:\n${lines.join("\n")}`
     : "";
 };
 
