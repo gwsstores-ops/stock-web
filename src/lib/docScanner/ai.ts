@@ -143,16 +143,22 @@ export const identifyWithAi = async (image: string, templates: DocTemplate[]): P
 
   // The title first: GWS documents share a layout and many fields, so a
   // delivery note can look like a picking list until you read what it says it is.
-  const { answer, ...usage } = await ask<{ title: string; template: string }>(
+  // Certs are the other way round - nearly all are titled "Inspection Certificate",
+  // and the template names the supplier, so who issued it says which one it is.
+  const { answer, ...usage } = await ask<{ title: string; issuer: string; template: string }>(
     image,
-    `What kind of document is this page? First copy its printed title. Then answer with the number of the kind below that the title says it is, or "${NONE}" if it isn't clearly one of them. Similar documents share fields, so go by the title, not the fields.\n${choices}`,
+    `What kind of document is this page? First copy its printed title, then the company that issued it (from the letterhead, logo, stamp or signature block). Then answer with the number of the kind below that it is, or "${NONE}" if it isn't clearly one of them.
+- Kinds named SALES... are GWS's own paperwork and share fields, so go by the title, not the fields.
+- Kinds named CERT... are certificates; the rest of the name is the supplier (CERT DEEPAK 1 is from Deepak). Their titles are much the same, so go by the issuing company first, then by layout and title between kinds from the same supplier. A name with GWS in it is that supplier's cert re-headed with the GWS letterhead, so the supplier may not show - go by layout and printed words.
+${choices}`,
     {
       type: "object",
       properties: {
         title: { type: "string" },
+        issuer: { type: "string" },
         template: { type: "string", enum: [...templates.map((t) => String(t.id)), NONE] }
       },
-      required: ["title", "template"],
+      required: ["title", "issuer", "template"],
       additionalProperties: false
     }
   );
