@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useState } from "react";
 import AppHeader from "@/components/AppHeader";
 import AddTab from "./AddTab";
+import CorrectionsTab from "./CorrectionsTab";
 import DocList from "./DocList";
 import DocViewer from "./DocViewer";
 import { fetchTemplates, json } from "@/lib/docScanner/client";
 import type { DocTemplate } from "@/lib/docScanner/types";
 
 type Mode = "add" | "certs" | "sales";
-type Tab = "add" | "review";
+type Tab = "add" | "review" | "corrections";
 
 // Supabase's free plan storage.
 const STORAGE_LIMIT_BYTES = 1024 ** 3;
@@ -24,7 +25,8 @@ const MODES: { id: Mode; label: string }[] = [
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "add", label: "Add" },
-  { id: "review", label: "Review" }
+  { id: "review", label: "Review" },
+  { id: "corrections", label: "Corrections" }
 ];
 
 // Certs are found by these fields alone, each suggesting the values already read.
@@ -390,6 +392,10 @@ export default function DocScannerPage() {
               emptyText="Nothing to check."
             />
           </section>
+        )}
+
+        {mode === "add" && tab === "corrections" && (
+          <CorrectionsTab templates={templates} refreshKey={refreshKey} canDelete={admin} onOpen={setOpenDoc} />
         )}
       </div>
     </main>

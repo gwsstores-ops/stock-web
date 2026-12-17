@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
 import { readWithAi, type Correction } from "@/lib/docScanner/ai";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import type { DocTemplate } from "@/lib/docScanner/types";
-
-/** How many of a template's latest corrections the AI is shown. */
-const CORRECTIONS_SHOWN = 20;
+import { CORRECTIONS_SHOWN, type DocTemplate } from "@/lib/docScanner/types";
 
 // POST { template, image (page 1 as base64 JPEG) } -> { fields, inputTokens, outputTokens, cost }
 // The template comes with the request so the editor can try changes before saving.

@@ -98,7 +98,22 @@ export type DocRecord = {
 };
 
 /** Suggested field names when drawing boxes on a template. */
-export const FIELD_PRESETS: { label: string; kind: FieldKind }[] = [
+/** How many of a template's latest corrections AI reading is shown. */
+export const CORRECTIONS_SHOWN = 20;
+
+/** A value put right on the Review screen, as listed on the Corrections tab. */
+export type CorrectionRow = {
+  id: number;
+  template_id: number;
+  document_id: number;
+  field_key: string;
+  read_value: string;
+  corrected_value: string;
+  updated_at: string;
+  file_name: string | null;
+};
+
+export const FIELD_PRESETS:{ label: string; kind: FieldKind }[] = [
   { label: "Customer Ref (PO)", kind: "text" },
   { label: "SO Number", kind: "text" },
   { label: "Date", kind: "date" },
