@@ -66,7 +66,7 @@ export type ReadResult = {
   text: string;
   /**
    * Reads one area of a scanned page 1 again, close up: as scanned, then
-   * cleaned up. Null when page 1 has real text.
+   * cleaned up. Null when page 1 is typed text rather than a scan.
    */
   readZone: ((box: Box) => Promise<ZoneReading[]>) | null;
   /** Frees the PDF once the zones have been read. */
@@ -224,7 +224,9 @@ const readPdf = async (file: File, onProgress?: (p: ReadProgress) => void): Prom
 
     const words = textLayerWords(await page.getTextContent(), viewport);
 
-    if (words.length >= TEXT_LAYER_MIN_WORDS) {
+    // A scan stamped with typed text (eg a cert with the GWS address and PO
+    // added on top) has a text layer, but most of what's on it is the picture.
+    if (words.length >= TEXT_LAYER_MIN_WORDS && !(await hasScanImage(page, pdfjs))) {
       texts.push(words.map((w) => w.text).join(" "));
       if (n === 1) firstWords = words;
     } else {
@@ -235,9 +237,10 @@ const readPdf = async (file: File, onProgress?: (p: ReadProgress) => void): Prom
       // descriptions, heat numbers). Reading the page again as one block picks
       // those up, so search sees both.
       const block = await ocrCanvas(canvas, "6");
-      texts.push(read.text, block.text);
+      texts.push(words.map((w) => w.text).join(" "), read.text, block.text);
       if (n === 1) {
-        firstWords = mergeReadings(read.words, block.words);
+        // Text-layer words are sure (100), so they win where OCR read the same spot.
+        firstWords = mergeReadings(words, read.words, block.words);
         scanned = true;
       }
     }
@@ -283,37 +286,101 @@ const readPdf = async (file: File, onProgress?: (p: ReadProgress) => void): Prom
   };
 };
 
+/** An image covering more than this share of the page makes it a scan, whatever text it carries. */
+const SCAN_IMAGE_SHARE = 0.3;
+
+type PdfPage = Awaited<ReturnType<Awaited<ReturnType<PdfJs["getDocument"]>["promise"]>["getPage"]>>;
+
+/**
+ * Whether the page draws a picture over a large part of it. The drawing steps
+ * are followed with their transforms, since an image is drawn as a unit square
+ * scaled up to its size on the page.
+ */
+const hasScanImage = async (page: PdfPage, pdfjs: PdfJs) => {
+  const { OPS } = pdfjs;
+  const { fnArray, argsArray } = await page.getOperatorList();
+  const [x0, y0, x1, y1] = page.view;
+  const pageArea = Math.abs((x1 - x0) * (y1 - y0));
+  const images = new Set<number>([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject]);
+
+  const times = (m: number[], n: number[]) => [
+    n[0] * m[0] + n[1] * m[2],
+    n[0] * m[1] + n[1] * m[3],
+    n[2] * m[0] + n[3] * m[2],
+    n[2] * m[1] + n[3] * m[3],
+    n[4] * m[0] + n[5] * m[2] + m[4],
+    n[4] * m[1] + n[5] * m[3] + m[5]
+  ];
+  let ctm = [1, 0, 0, 1, 0, 0];
+  const stack: number[][] = [];
+
+  for (let i = 0; i < fnArray.length; i += 1) {
+    const fn = fnArray[i];
+    const args = argsArray[i] as unknown[] | null;
+    if (fn === OPS.save) stack.push(ctm);
+    else if (fn === OPS.restore) ctm = stack.pop() ?? ctm;
+    else if (fn === OPS.transform) ctm = times(ctm, args as number[]);
+    else if (fn === OPS.paintFormXObjectBegin) {
+      stack.push(ctm);
+      if (Array.isArray(args?.[0])) ctm = times(ctm, args[0] as number[]);
+    } else if (fn === OPS.paintFormXObjectEnd) ctm = stack.pop() ?? ctm;
+    else if (images.has(fn) && Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]) > pageArea * SCAN_IMAGE_SHARE) {
+      return true;
+    }
+  }
+  return false;
+};
+
 type TextItem = { str?: string; transform?: number[]; width?: number; height?: number };
 
 /**
- * Splits a text-layer run into words, sharing its width out by length.
- * Positions are turned into fractions of the page, top-left based like OCR.
+ * Splits a text-layer run into words, sharing its length out by characters.
+ * Runs can go any way round (eg up the side of a page turned sideways), so
+ * each word's corners are worked out along the run and the box is taken round
+ * them. Positions are turned into fractions of the page, top-left based like OCR.
  */
 const textLayerWords = (
   content: { items: unknown[] },
-  viewport: { width: number; height: number; scale: number; convertToViewportPoint: (x: number, y: number) => number[] }
+  viewport: { width: number; height: number; convertToViewportPoint: (x: number, y: number) => number[] }
 ): OcrWord[] => {
   const words: OcrWord[] = [];
 
   for (const raw of content.items as TextItem[]) {
     if (!raw.str?.trim() || !raw.transform) continue;
 
-    const fontHeight = (raw.height || Math.hypot(raw.transform[2], raw.transform[3])) * viewport.scale;
-    const [left, baseline] = viewport.convertToViewportPoint(raw.transform[4], raw.transform[5]);
-    const totalWidth = (raw.width ?? 0) * viewport.scale;
-    const perChar = raw.str.length ? totalWidth / raw.str.length : 0;
+    const [a, b, c, d, e, f] = raw.transform;
+    const along = Math.hypot(a, b) || 1;
+    const up = Math.hypot(c, d) || 1;
+    // Unit directions along the run and up the letters, in PDF space.
+    const [ax, ay] = [a / along, b / along];
+    const [ux, uy] = [c / up, d / up];
+    const fontHeight = raw.height || up;
+    const perChar = raw.str.length ? (raw.width ?? 0) / raw.str.length : 0;
+
+    const corner = (chars: number, rise: number) =>
+      viewport.convertToViewportPoint(e + ax * chars * perChar + ux * rise, f + ay * chars * perChar + uy * rise);
 
     let offset = 0;
     for (const part of raw.str.split(/(\s+)/)) {
       if (part.trim()) {
+        const points = [
+          corner(offset, 0),
+          corner(offset + part.length, 0),
+          corner(offset, fontHeight),
+          corner(offset + part.length, fontHeight)
+        ];
+        const xs = points.map((p) => p[0]);
+        const ys = points.map((p) => p[1]);
+        const left = Math.min(...xs);
+        const top = Math.min(...ys);
         words.push({
           text: part,
           conf: 100,
           box: {
-            x: (left + offset * perChar) / viewport.width,
-            y: (baseline - fontHeight) / viewport.height,
-            w: (part.length * perChar) / viewport.width,
-            h: fontHeight / viewport.height
+            x: left / viewport.width,
+            y: top / viewport.height,
+            w: (Math.max(...xs) - left) / viewport.width,
+            h: (Math.max(...ys) - top) / viewport.height
           }
         });
       }
