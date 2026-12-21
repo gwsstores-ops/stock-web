@@ -97,7 +97,6 @@ export type DocRecord = {
   page_labels?: number[];
 };
 
-/** Suggested field names when drawing boxes on a template. */
 /** How many of a template's latest corrections AI reading is shown. */
 export const CORRECTIONS_SHOWN = 20;
 
@@ -113,7 +112,8 @@ export type CorrectionRow = {
   file_name: string | null;
 };
 
-export const FIELD_PRESETS:{ label: string; kind: FieldKind }[] = [
+/** Suggested field names when drawing boxes on a template. */
+export const FIELD_PRESETS: { label: string; kind: FieldKind }[] = [
   { label: "Customer Ref (PO)", kind: "text" },
   { label: "SO Number", kind: "text" },
   { label: "Date", kind: "date" },

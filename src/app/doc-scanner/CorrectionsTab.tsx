@@ -34,6 +34,7 @@ export default function CorrectionsTab({ templates, refreshKey, canDelete, onOpe
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setError("");
     fetch("/api/doc-scanner/corrections")
       .then((res) => json<{ corrections: CorrectionRow[] }>(res))
       .then((data) => active && setCorrections(data.corrections))
@@ -62,12 +63,15 @@ export default function CorrectionsTab({ templates, refreshKey, canDelete, onOpe
         const clashes = (r: CorrectionRow) =>
           (answers.get(`${r.field_key}\n${sameText(r.read_value)}`)?.size ?? 0) > 1 ||
           // Put right to what another one was put right from, and the other way round.
-          rows.some(
-            (o) =>
-              o.field_key === r.field_key &&
-              sameText(o.read_value) === sameText(r.corrected_value) &&
-              sameText(o.corrected_value) === sameText(r.read_value)
-          );
+          // A change of case alone can't be undone by another, and a row never clashes with itself.
+          (sameText(r.read_value) !== sameText(r.corrected_value) &&
+            rows.some(
+              (o) =>
+                o.id !== r.id &&
+                o.field_key === r.field_key &&
+                sameText(o.read_value) === sameText(r.corrected_value) &&
+                sameText(o.corrected_value) === sameText(r.read_value)
+            ));
         return {
           id,
           name: template?.name ?? `Template ${id}`,

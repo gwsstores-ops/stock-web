@@ -21,6 +21,8 @@ export async function POST(req: Request) {
       .select("field_key, read_value, corrected_value")
       .eq("template_id", template.id)
       .order("updated_at", { ascending: false })
+      // One save gives its corrections the same time; break ties as the Corrections tab does.
+      .order("id", { ascending: false })
       .limit(CORRECTIONS_SHOWN);
     corrections = data ?? [];
   }
