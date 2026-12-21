@@ -52,26 +52,36 @@ export default function CorrectionsTab({ templates, refreshKey, canDelete, onOpe
     return [...byTemplate.entries()]
       .map(([id, rows]) => {
         const template = templates.find((t) => t.id === id);
+        // AI reading skips corrections to fields the template no longer has, before taking the latest.
+        const fieldKeys = template ? new Set(template.fields.map((f) => f.key)) : null;
+        const fieldGone = (key: string) => !!fieldKeys && !fieldKeys.has(key);
         // Rows come newest first, as the AI is given them.
-        const shown = new Set(rows.slice(0, CORRECTIONS_SHOWN).map((r) => r.id));
+        const shown = new Set(
+          rows
+            .filter((r) => !fieldGone(r.field_key))
+            .slice(0, CORRECTIONS_SHOWN)
+            .map((r) => r.id)
+        );
         const answers = new Map<string, Set<string>>();
         for (const r of rows) {
           if (!r.read_value.trim()) continue;
           const key = `${r.field_key}\n${sameText(r.read_value)}`;
           answers.set(key, (answers.get(key) ?? new Set()).add(sameText(r.corrected_value)));
         }
-        const clashes = (r: CorrectionRow) =>
-          (answers.get(`${r.field_key}\n${sameText(r.read_value)}`)?.size ?? 0) > 1 ||
+        const clashes = (r: CorrectionRow) => {
+          if ((answers.get(`${r.field_key}\n${sameText(r.read_value)}`)?.size ?? 0) > 1) return true;
           // Put right to what another one was put right from, and the other way round.
-          // A change of case alone can't be undone by another, and a row never clashes with itself.
-          (sameText(r.read_value) !== sameText(r.corrected_value) &&
-            rows.some(
-              (o) =>
-                o.id !== r.id &&
-                o.field_key === r.field_key &&
-                sameText(o.read_value) === sameText(r.corrected_value) &&
-                sameText(o.corrected_value) === sameText(r.read_value)
-            ));
+          // A change of case alone is only undone by the exact opposite change.
+          const caseOnly = sameText(r.read_value) === sameText(r.corrected_value);
+          const same = (a: string, b: string) => (caseOnly ? a.trim() === b.trim() : sameText(a) === sameText(b));
+          return rows.some(
+            (o) =>
+              o.id !== r.id &&
+              o.field_key === r.field_key &&
+              same(o.read_value, r.corrected_value) &&
+              same(o.corrected_value, r.read_value)
+          );
+        };
         return {
           id,
           name: template?.name ?? `Template ${id}`,
@@ -79,6 +89,7 @@ export default function CorrectionsTab({ templates, refreshKey, canDelete, onOpe
           label: (key: string) => template?.fields.find((f) => f.key === key)?.label ?? key,
           rows,
           shown,
+          fieldGone,
           clashes
         };
       })
@@ -151,6 +162,8 @@ export default function CorrectionsTab({ templates, refreshKey, canDelete, onOpe
                     {g.clashes(c) && <span className="ds-chip ds-chip-error">Clashes</span>}
                     {g.shown.has(c.id) ? (
                       <span className="ds-chip ds-chip-ok">Used</span>
+                    ) : g.fieldGone(c.field_key) ? (
+                      <span className="ds-chip ds-chip-review">Field deleted</span>
                     ) : (
                       <span className="ds-chip ds-chip-review">Too old</span>
                     )}

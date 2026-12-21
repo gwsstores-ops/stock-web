@@ -15,11 +15,14 @@ export async function POST(req: Request) {
 
   // A saved template's corrections from the Review screen. Without them it still reads, just without the hints.
   let corrections: Correction[] = [];
-  if (template.id) {
+  // Only fields the template still has, so corrections to deleted ones don't use up places.
+  const fieldKeys = template.fields.map((f) => f.key);
+  if (template.id && fieldKeys.length) {
     const { data } = await supabaseAdmin()
       .from("doc_correction")
       .select("field_key, read_value, corrected_value")
       .eq("template_id", template.id)
+      .in("field_key", fieldKeys)
       .order("updated_at", { ascending: false })
       // One save gives its corrections the same time; break ties as the Corrections tab does.
       .order("id", { ascending: false })
